@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Battle Transition</title>
+<style>
+  :root {
+    --bg: #14111f; --panel: #1d1830; --line: #35294f; --text: #ece8ff;
+    --mute: #9d93bf; --accent: #8f7bff; --accent2: #ff5d8f;
+  }
+  @media (prefers-color-scheme: light) { :root { color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, "Noto Sans Thai", sans-serif; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  p.sub { margin: 0 0 12px; color: var(--mute); font-size: 12.5px; }
+  label { display: block; font-size: 12.5px; color: var(--mute); margin: 10px 0 4px; }
+  input[type=text] { width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font: inherit; }
+  input[type=text]:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .roster { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; max-height: 230px; overflow-y: auto; }
+  .fighter { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; padding: 8px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; align-items: center; }
+  .fighter img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #0c0a14; }
+  .fighter .fields { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .fighter input { padding: 4px 7px; font-size: 12.5px; }
+  .fighter .btns { display: flex; flex-direction: column; gap: 3px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); padding: 6px 10px; }
+  button:hover { border-color: var(--accent); }
+  button.small { padding: 1px 7px; font-size: 12px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #12091f; font-weight: 700; }
+  button.primary:hover { background: #a595ff; }
+  button.ghost { background: transparent; }
+  .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 14px; }
+  .check { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--text); font-size: 13px; }
+  .empty { color: var(--mute); font-size: 12.5px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
+  #toast { min-height: 18px; margin-top: 8px; font-size: 12.5px; color: var(--accent2); }
+  #playerView { display: none; color: var(--mute); }
+</style>
+</head>
+<body>
+  <div id="playerView">เฉพาะ GM เท่านั้นที่ควบคุมได้ ผู้เล่นแค่รอดูเอฟเฟกต์ก็พอ</div>
+  <div id="gmView">
+    <h1>Battle Transition</h1>
+    <p class="sub">เลือก token ผู้เล่นบนแมพ แล้วกดเล่น ทุกคนในห้องจะเห็นพร้อมกัน</p>
+
+    <div class="row">
+      <button id="addSel" class="primary" style="flex:1">เพิ่ม token ที่เลือกอยู่</button>
+      <button id="clearAll" class="ghost">ล้าง</button>
+    </div>
+    <div id="roster" class="roster"></div>
+
+    <label for="title">ข้อความหลัก</label>
+    <input id="title" type="text" maxlength="40" />
+    <label for="subtitle">ข้อความรอง</label>
+    <input id="subtitle" type="text" maxlength="60" />
+    <label class="check"><input id="sound" type="checkbox" /> เปิดเสียงเอฟเฟกต์</label>
+
+    <div class="actions">
+      <button id="playAll" class="primary">เล่นให้ทุกคน</button>
+      <button id="preview">ดูเฉพาะฉัน</button>
+    </div>
+    <div id="toast" role="status"></div>
+  </div>
+  <script type="module" src="./src/panel.ts"></script>
+</body>
+</html>
