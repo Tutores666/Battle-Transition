@@ -10,7 +10,7 @@ export async function openOverlay(p: PlayPayload) {
     await OBR.modal.close(MODAL_ID).catch(() => {});
     await OBR.modal.open({
       id: MODAL_ID,
-      url: `${new URL("overlay.html", location.href).href}?d=${encodeURIComponent(JSON.stringify(p))}`,
+      url: `/overlay.html?d=${encodeURIComponent(JSON.stringify(p))}`,
       fullScreen: true,
       hidePaper: true,
     } as any);
