@@ -1,5 +1,6 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { CH_PLAY, META_STATE, Fighter, PlayPayload } from "./shared";
+import { CH_PLAY, META_PLAYER, META_STATE, Fighter, PlayPayload, PlayerProfile } from "./shared";
+import { loadProfile, publishProfile, saveProfile } from "./playerProfile";
 
 const MAX_FIGHTERS = 6;
 
@@ -19,11 +20,12 @@ let state: State = {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-function toast(msg: string) {
-  $("toast").textContent = msg;
-  window.setTimeout(() => ($("toast").textContent = ""), 3500);
+function toast(msg: string, id = "toast") {
+  $(id).textContent = msg;
+  window.setTimeout(() => ($(id).textContent = ""), 4500);
 }
 
+// ================= มุมมอง GM =================
 let saveTimer: number | undefined;
 function save() {
   window.clearTimeout(saveTimer);
@@ -38,7 +40,7 @@ function render() {
   if (state.fighters.length === 0) {
     const e = document.createElement("div");
     e.className = "empty";
-    e.textContent = "ยังไม่มีตัวละคร เลือก token ผู้เล่นบนแมพ แล้วกด “เพิ่ม token ที่เลือกอยู่”";
+    e.textContent = "ยังไม่มีตัวละคร กด “ดึงรูปจากผู้เล่นทุกคน” หรือเลือก token บนแมพแล้วกด “เพิ่ม token”";
     box.appendChild(e);
   }
   state.fighters.forEach((f, i) => {
@@ -46,8 +48,9 @@ function render() {
     row.className = "fighter";
 
     const img = document.createElement("img");
-    img.src = f.img;
+    img.src = f.custom || f.img;
     img.alt = "";
+    img.title = f.playerId ? "รูปจากผู้เล่น" : "รูปจาก token";
 
     const fields = document.createElement("div");
     fields.className = "fields";
@@ -58,13 +61,10 @@ function render() {
     name.oninput = () => { f.name = name.value; save(); };
     const url = document.createElement("input");
     url.type = "text";
-    url.placeholder = "ลิงก์รูป portrait (ไม่ใส่ = ใช้รูป token)";
-    url.value = f.img.startsWith(f.id) ? "" : (f as any).custom || "";
+    url.placeholder = f.playerId ? "รูปจากผู้เล่น (ใส่ลิงก์เพื่อทับ)" : "ลิงก์รูป portrait (ไม่ใส่ = ใช้รูป token)";
+    url.value = f.custom || "";
     url.setAttribute("aria-label", "ลิงก์รูป portrait");
-    url.oninput = () => {
-      (f as any).custom = url.value.trim();
-      save();
-    };
+    url.oninput = () => { f.custom = url.value.trim(); save(); };
     fields.append(name, url);
 
     const btns = document.createElement("div");
@@ -90,17 +90,33 @@ function render() {
   ($("sound") as HTMLInputElement).checked = state.sound;
 }
 
-function buildPayload(): PlayPayload {
-  return {
-    fighters: state.fighters.map((f) => ({
-      id: f.id,
-      name: f.name,
-      img: ((f as any).custom as string) || f.img,
-    })),
-    title: state.title.trim() || "BATTLE START",
-    subtitle: state.subtitle.trim(),
-    sound: state.sound,
-  };
+// อ่านโปรไฟล์ล่าสุดของผู้เล่นในห้อง (ไม่นับ GM)
+async function getPlayerProfiles() {
+  const players = await OBR.party.getPlayers();
+  return players
+    .filter((pl: any) => pl.role === "PLAYER")
+    .map((pl: any) => {
+      const prof = pl.metadata?.[META_PLAYER] as PlayerProfile | undefined;
+      return { id: pl.id as string, name: (prof?.name || pl.name) as string, img: (prof?.img || "") as string };
+    });
+}
+
+async function pullPlayers() {
+  const profs = await getPlayerProfiles();
+  if (profs.length === 0) return toast("ยังไม่มีผู้เล่นอื่นในห้อง");
+  let added = 0;
+  const missing: string[] = [];
+  for (const p of profs) {
+    if (!p.img) { missing.push(p.name); continue; }
+    const ex = state.fighters.find((f) => f.playerId === p.id);
+    if (ex) { ex.name = p.name; ex.img = p.img; continue; }
+    if (state.fighters.length >= MAX_FIGHTERS) { toast(`ใส่ได้สูงสุด ${MAX_FIGHTERS} ตัว`); break; }
+    state.fighters.push({ id: p.id, playerId: p.id, name: p.name, img: p.img });
+    added++;
+  }
+  save(); render();
+  if (missing.length) toast(`ยังไม่ได้ตั้งรูป: ${missing.join(", ")}`);
+  else toast(added ? `เพิ่ม ${added} คนแล้ว` : "อัปเดตรูปล่าสุดแล้ว");
 }
 
 async function addSelected() {
@@ -111,10 +127,7 @@ async function addSelected() {
   for (const it of items) {
     if (it.type !== "IMAGE") continue;
     if (state.fighters.some((f) => f.id === it.id)) continue;
-    if (state.fighters.length >= MAX_FIGHTERS) {
-      toast(`ใส่ได้สูงสุด ${MAX_FIGHTERS} ตัว`);
-      break;
-    }
+    if (state.fighters.length >= MAX_FIGHTERS) { toast(`ใส่ได้สูงสุด ${MAX_FIGHTERS} ตัว`); break; }
     const label = (it as any).text?.plainText || it.name || "Hero";
     state.fighters.push({ id: it.id, name: label, img: (it as any).image.url });
     added++;
@@ -123,39 +136,93 @@ async function addSelected() {
   save(); render();
 }
 
-function validate(): boolean {
-  if (state.fighters.length === 0) {
-    toast("ต้องมีตัวละครอย่างน้อย 1 ตัว");
-    return false;
+// ก่อนเล่นทุกครั้ง ดึงรูปล่าสุดของผู้เล่นที่อยู่ในรายการ
+async function buildPayload(): Promise<PlayPayload> {
+  if (state.fighters.some((f) => f.playerId)) {
+    try {
+      const profs = await getPlayerProfiles();
+      for (const f of state.fighters) {
+        const p = profs.find((x: any) => x.id === f.playerId);
+        if (p?.img) f.img = p.img;
+      }
+    } catch {}
   }
+  return {
+    fighters: state.fighters.map((f) => ({ id: f.id, name: f.name, img: f.custom || f.img })),
+    title: state.title.trim() || "BATTLE START",
+    subtitle: state.subtitle.trim(),
+    sound: state.sound,
+  };
+}
+
+function validate(): boolean {
+  if (state.fighters.length === 0) { toast("ต้องมีตัวละครอย่างน้อย 1 ตัว"); return false; }
   return true;
 }
 
-OBR.onReady(async () => {
-  const role = await OBR.player.getRole();
-  if (role !== "GM") {
-    $("gmView").style.display = "none";
-    $("playerView").style.display = "block";
-    return;
-  }
-
+async function startGM() {
+  $("gmView").style.display = "block";
   const meta = await OBR.room.getMetadata();
   const saved = meta[META_STATE] as State | undefined;
   if (saved) state = { ...state, ...saved };
   render();
 
+  $("pullPlayers").onclick = pullPlayers;
   $("addSel").onclick = addSelected;
   $("clearAll").onclick = () => { state.fighters = []; save(); render(); };
   $("title").oninput = (e) => { state.title = (e.target as HTMLInputElement).value; save(); };
   $("subtitle").oninput = (e) => { state.subtitle = (e.target as HTMLInputElement).value; save(); };
   $("sound").onchange = (e) => { state.sound = (e.target as HTMLInputElement).checked; save(); };
 
-  $("playAll").onclick = () => {
+  $("playAll").onclick = async () => {
     if (!validate()) return;
-    OBR.broadcast.sendMessage(CH_PLAY, buildPayload(), { destination: "ALL" });
+    OBR.broadcast.sendMessage(CH_PLAY, await buildPayload(), { destination: "ALL" });
   };
-  $("preview").onclick = () => {
+  $("preview").onclick = async () => {
     if (!validate()) return;
-    OBR.broadcast.sendMessage(CH_PLAY, buildPayload(), { destination: "LOCAL" });
+    OBR.broadcast.sendMessage(CH_PLAY, await buildPayload(), { destination: "LOCAL" });
   };
+}
+
+// ================= มุมมองผู้เล่น =================
+async function startPlayer() {
+  $("playerView").style.display = "block";
+  const prof = loadProfile();
+  if (!prof.name) prof.name = await OBR.player.getName();
+  const nameEl = $("meName") as HTMLInputElement;
+  const urlEl = $("meUrl") as HTMLInputElement;
+  const imgEl = $("meImg") as HTMLImageElement;
+  nameEl.value = prof.name;
+  urlEl.value = prof.img;
+  imgEl.src = prof.img;
+
+  const commit = async (msg = "บันทึกแล้ว") => {
+    const p: PlayerProfile = { name: nameEl.value.trim(), img: urlEl.value.trim() };
+    saveProfile(p);
+    imgEl.src = p.img;
+    try { await publishProfile(p); toast(msg, "meToast"); }
+    catch { toast("บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง", "meToast"); }
+  };
+
+  $("meSave").onclick = () => commit();
+  urlEl.onchange = () => commit();
+
+  $("pickAsset").onclick = async () => {
+    try {
+      // เปิดคลังรูปของผู้เล่นเองใน Owlbear ให้เลือก
+      const picked = await (OBR as any).assets.downloadImages(false, undefined, "CHARACTER");
+      if (picked && picked.length > 0) {
+        urlEl.value = picked[0].image.url;
+        await commit("ตั้งรูปแล้ว");
+      }
+    } catch {
+      toast("เปิดคลังรูปไม่ได้ ลองวางลิงก์รูปแทน", "meToast");
+    }
+  };
+}
+
+OBR.onReady(async () => {
+  const role = await OBR.player.getRole();
+  if (role === "GM") startGM();
+  else startPlayer();
 });

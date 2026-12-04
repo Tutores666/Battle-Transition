@@ -38,17 +38,35 @@
   .check { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--text); font-size: 13px; }
   .empty { color: var(--mute); font-size: 12.5px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; }
   #toast { min-height: 18px; margin-top: 8px; font-size: 12.5px; color: var(--accent2); }
-  #playerView { display: none; color: var(--mute); }
+  #playerView { display: none; }
+  .me { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: end; }
+  .me img { width: 96px; height: 128px; object-fit: cover; border-radius: 8px; background: #0c0a14; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
-  <div id="playerView">เฉพาะ GM เท่านั้นที่ควบคุมได้ ผู้เล่นแค่รอดูเอฟเฟกต์ก็พอ</div>
-  <div id="gmView">
+  <div id="playerView">
+    <h1>ตัวละครของฉัน</h1>
+    <p class="sub">รูปนี้จะขึ้นในฉากเข้าสู่การต่อสู้ ตั้งครั้งเดียว ระบบจำให้</p>
+    <div class="me">
+      <img id="meImg" alt="" />
+      <div class="fields">
+        <label for="meName" style="margin-top:0">ชื่อที่จะโชว์</label>
+        <input id="meName" type="text" maxlength="24" />
+      </div>
+    </div>
+    <button id="pickAsset" class="primary" style="width:100%;margin-top:10px">เลือกรูปจากคลังของฉันใน Owlbear</button>
+    <label for="meUrl">หรือวางลิงก์รูป</label>
+    <input id="meUrl" type="text" placeholder="https://..." />
+    <button id="meSave" style="width:100%;margin-top:10px">บันทึก</button>
+    <div id="meToast" role="status" style="min-height:18px;margin-top:8px;font-size:12.5px;color:var(--accent2)"></div>
+  </div>
+  <div id="gmView" style="display:none">
     <h1>Battle Transition</h1>
-    <p class="sub">เลือก token ผู้เล่นบนแมพ แล้วกดเล่น ทุกคนในห้องจะเห็นพร้อมกัน</p>
+    <p class="sub">ผู้เล่นตั้งรูปของตัวเอง แล้วกดดึงรูป หรือเลือก token บนแมพเพิ่มเองก็ได้</p>
 
     <div class="row">
-      <button id="addSel" class="primary" style="flex:1">เพิ่ม token ที่เลือกอยู่</button>
+      <button id="pullPlayers" class="primary" style="flex:1">ดึงรูปจากผู้เล่นทุกคน</button>
+      <button id="addSel">เพิ่ม token</button>
       <button id="clearAll" class="ghost">ล้าง</button>
     </div>
     <div id="roster" class="roster"></div>

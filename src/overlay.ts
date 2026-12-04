@@ -313,7 +313,7 @@ function drawStage(sc: Scene, t: number) {
 // ---------- รอยร้าว ----------
 function drawCracks(gl: Glass, t: number, alpha: number) {
   if (alpha <= 0) return;
-  const p = clamp(t / 0.5);
+  const p = clamp(t / (T.slam - 0.05));
   const front = easeOutCubic(p) * gl.maxR;
   ctx.save();
   ctx.lineCap = "round";
@@ -362,7 +362,6 @@ function frame(sc: Scene, t: number) {
   ctx.clearRect(0, 0, W, H);
   ctx.globalAlpha = 1;
 
-  const arrive = clamp((t - T.fly) / (T.slam - T.fly));
   const exitFade = 1 - clamp((t - T.exit) / 0.45);
 
   // มืดลงทั้งจอ + vignette ตอนกระจกร้าว
@@ -370,26 +369,25 @@ function frame(sc: Scene, t: number) {
   vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(5,2,15,.7)");
   ctx.globalAlpha = clamp(t / 0.35) * exitFade;
   ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 0.88 * easeInCubic(arrive) * exitFade;
+  ctx.globalAlpha = 0.88 * clamp((t - T.slam) / 0.12) * exitFade;
   ctx.fillStyle = "#07040f"; ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 1;
 
   // รอยร้าว (หายไปเมื่อเศษพุ่งเข้า)
-  drawCracks(gl, t, 1 - clamp((t - T.fly) / 0.35));
+  drawCracks(gl, t, 1 - clamp((t - T.slam) / 0.08));
 
   // เศษกระจก
   const amp = shakeAmp(t);
   const shx = (Math.random() - 0.5) * amp, shy = (Math.random() - 0.5) * amp;
   for (const s of gl.shards) {
     let ox = 0, oy = 0, rot = 0, scl = 1, al = 1;
-    const u = clamp((t - T.fly - s.inDelay) / (T.slam - T.fly - 0.05));
-    if (t < T.fly + s.inDelay) continue;
+    if (t < T.slam) continue;
+    const u = clamp((t - T.slam) / 0.25);
     const e = easeOutCubic(u);
-    ox = s.dirx * s.inDist * (1 - e);
-    oy = s.diry * s.inDist * (1 - e);
-    rot = s.inRot * (1 - e);
-    scl = 1 + (s.inScale - 1) * (1 - e);
-    al = clamp(u * 3);
+    ox = s.dirx * s.inDist * 0.16 * (1 - e);
+    oy = s.diry * s.inDist * 0.16 * (1 - e);
+    rot = s.inRot * 0.18 * (1 - e);
+    scl = 1 + 0.07 * (1 - e);
 
     const es = t - T.exit - s.outDelay;
     if (es > 0) {
