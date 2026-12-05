@@ -70,64 +70,92 @@ interface Shard {
   outDelay: number; vx: number; vy: number; vr: number; shade: number;
 }
 interface Crack { pts: Pt[]; rd: number[]; w: number; }
+interface Edge { a: Pt; b: Pt; ra: number; rb: number; }
 interface Glass {
   cracks: Crack[];
-  shards: Shard[]; grid: Pt[][]; radii: number[]; R: number; K: number; cx: number; cy: number; maxR: number;
+  edges: Edge[];
+  shards: Shard[]; cx: number; cy: number; maxR: number;
+}
+
+// ตัดพื้นที่เป็นเซลล์ Voronoi: เศษกระจกรูปทรงไม่เป็นระเบียบ ละเอียดตรงจุดกระแทก ใหญ่ขึ้นเมื่อห่างออกไป
+function voronoi(sites: Pt[], x0: number, y0: number, x1: number, y1: number): Pt[][] {
+  return sites.map((s, i) => {
+    let poly: Pt[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    for (let j = 0; j < sites.length && poly.length > 0; j++) {
+      if (j === i) continue;
+      const o = sites[j];
+      const nx = o[0] - s[0], ny = o[1] - s[1];
+      const c = o[0] * o[0] + o[1] * o[1] - s[0] * s[0] - s[1] * s[1];
+      const f = (p: Pt) => 2 * (p[0] * nx + p[1] * ny) - c;
+      const out: Pt[] = [];
+      for (let k = 0; k < poly.length; k++) {
+        const a = poly[k], b = poly[(k + 1) % poly.length];
+        const fa = f(a), fb = f(b);
+        if (fa <= 0) out.push(a);
+        if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) {
+          const t = fa / (fa - fb);
+          out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+      }
+      poly = out;
+    }
+    return poly;
+  });
 }
 
 function makeGlass(seed: number): Glass {
   const r = rng(seed);
   const cx = W / 2, cy = H / 2;
-  const R = 18, K = 6;
-  const maxR = Math.hypot(W, H) * 0.78;
-  const radii = [0];
-  for (let k = 1; k <= K; k++) radii.push(maxR * Math.pow(k / K, 1.55));
-  const angles: number[] = [];
-  for (let i = 0; i < R; i++) angles.push(((i + (r() - 0.5) * 0.65) / R) * Math.PI * 2);
-  const grid: Pt[][] = [];
-  for (let k = 0; k <= K; k++) {
-    const row: Pt[] = [];
-    for (let i = 0; i < R; i++) {
-      if (k === 0) { row.push([cx, cy]); continue; }
-      const spacing = radii[k] - radii[k - 1];
-      const rr = radii[k] + (r() - 0.5) * spacing * 0.45;
-      row.push([cx + Math.cos(angles[i]) * rr, cy + Math.sin(angles[i]) * rr]);
-    }
-    grid.push(row);
+  const reach = Math.hypot(W, H) * 0.55;
+  const sites: Pt[] = [];
+  for (let tries = 0; tries < 8000 && sites.length < 110; tries++) {
+    const rr = reach * Math.pow(r(), 1.9);
+    const a = r() * Math.PI * 2;
+    const p: Pt = [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr];
+    if (p[0] < -60 || p[0] > W + 60 || p[1] < -60 || p[1] > H + 60) continue;
+    const md = (44 + 0.17 * rr) * S;
+    if (sites.every((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) >= md)) sites.push(p);
   }
+  const cells = voronoi(sites, -60, -60, W + 60, H + 60);
   const shards: Shard[] = [];
-  for (let k = 0; k < K; k++) {
-    for (let i = 0; i < R; i++) {
-      const j = (i + 1) % R;
-      const raw: Pt[] = k === 0
-        ? [grid[0][i], grid[1][j], grid[1][i]]
-        : [grid[k][i], grid[k][j], grid[k + 1][j], grid[k + 1][i]];
-      const mx = raw.reduce((a, p) => a + p[0], 0) / raw.length;
-      const my = raw.reduce((a, p) => a + p[1], 0) / raw.length;
-      const pts = raw.map((p) => [p[0] - mx, p[1] - my] as Pt);
-      const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
-      const bx = Math.min(...xs) - 2, by = Math.min(...ys) - 2;
-      const bw = Math.max(...xs) - bx + 2, bh = Math.max(...ys) - by + 2;
-      let dx = mx - cx, dy = my - cy;
-      const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-      const speed = 380 + r() * 1100;
-      shards.push({
-        pts, cx: mx, cy: my, bx, by, bw, bh, ring: k, dirx: dx, diry: dy,
-        inDelay: k * 0.035 + r() * 0.09,
-        inDist: (160 + r() * 520) * S,
-        inRot: (r() - 0.5) * 1.3,
-        inScale: 1.2 + r() * 0.5,
-        outDelay: k * 0.03 + r() * 0.12,
-        vx: dx * speed * S + (r() - 0.5) * 260 * S,
-        vy: dy * speed * S + (r() - 0.5) * 260 * S - 120 * S,
-        vr: (r() - 0.5) * 7,
-        shade: r(),
-      });
+  for (const raw of cells) {
+    if (raw.length < 3) continue;
+    const mx = raw.reduce((a, p) => a + p[0], 0) / raw.length;
+    const my = raw.reduce((a, p) => a + p[1], 0) / raw.length;
+    const pts = raw.map((p) => [p[0] - mx, p[1] - my] as Pt);
+    const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
+    const bx = Math.min(...xs) - 2, by = Math.min(...ys) - 2;
+    const bw = Math.max(...xs) - bx + 2, bh = Math.max(...ys) - by + 2;
+    let dx = mx - cx, dy = my - cy;
+    const dist = Math.hypot(dx, dy) || 1; dx /= dist; dy /= dist;
+    const ring = Math.min(5, Math.floor((dist / reach) * 6));
+    const speed = 380 + r() * 1100;
+    shards.push({
+      pts, cx: mx, cy: my, bx, by, bw, bh, ring, dirx: dx, diry: dy,
+      inDelay: ring * 0.035 + r() * 0.09,
+      inDist: (160 + r() * 520) * S,
+      inRot: (r() - 0.5) * 1.3,
+      inScale: 1.2 + r() * 0.5,
+      outDelay: ring * 0.03 + r() * 0.12,
+      vx: dx * speed * S + (r() - 0.5) * 260 * S,
+      vy: dy * speed * S + (r() - 0.5) * 260 * S - 120 * S,
+      vr: (r() - 0.5) * 7,
+      shade: r(),
+    });
+  }
+  // เส้นขอบของเศษกระจก ใช้เป็นรอยร้าวที่ค่อยๆ แผ่ออก แล้วกลายเป็นเศษกระจกจริง
+  const edges: Edge[] = [];
+  for (const sh of shards) {
+    for (let k = 0; k < sh.pts.length; k++) {
+      let a: Pt = [sh.cx + sh.pts[k][0], sh.cy + sh.pts[k][1]];
+      let b: Pt = [sh.cx + sh.pts[(k + 1) % sh.pts.length][0], sh.cy + sh.pts[(k + 1) % sh.pts.length][1]];
+      let ra = Math.hypot(a[0] - cx, a[1] - cy), rb = Math.hypot(b[0] - cx, b[1] - cy);
+      if (ra > rb) { [a, b] = [b, a]; [ra, rb] = [rb, ra]; }
+      edges.push({ a, b, ra, rb });
     }
   }
-  return { cracks: makeCracks(r, cx, cy), shards, grid, radii, R, K, cx, cy, maxR };
+  return { cracks: makeCracks(r, cx, cy), edges, shards, cx, cy, maxR: reach };
 }
-
 
 // รอยร้าวแบบสุ่มซิกแซก แตกกิ่ง ออกจากจุดกึ่งกลางจอ
 function makeCracks(r: () => number, cx: number, cy: number): Crack[] {
@@ -190,10 +218,21 @@ interface Scene {
   rays: { a: number; w: number; al: number }[];
 }
 
+// ขอบช่อง: ขอบนอกสุดอยู่นอกจอ ช่องในจอทุกช่องกว้างเท่ากัน
+function sliceX(k: number, n: number, shear: number, y: number) {
+  if (k <= 0) return -shear * 1.2;
+  if (k >= n) return W + shear * 1.2;
+  return (k * W) / n + shear * (0.5 - y / H);
+}
 function slicePoly(i: number, n: number, shear: number): Pt[] {
-  const bx = (k: number, y: number) =>
-    (k <= 0 ? -shear * 2 : k >= n ? W + shear * 2 : (k * W) / n) + shear * (0.5 - y / H);
-  return [[bx(i, 0), 0], [bx(i + 1, 0), 0], [bx(i + 1, H), H], [bx(i, H), H]];
+  return [
+    [sliceX(i, n, shear, 0), 0], [sliceX(i + 1, n, shear, 0), 0],
+    [sliceX(i + 1, n, shear, H), H], [sliceX(i, n, shear, H), H],
+  ];
+}
+// ช่วงที่มองเห็นจริงในจอ ที่ความสูง y
+function sliceVis(i: number, n: number, shear: number, y: number): [number, number] {
+  return [Math.max(0, sliceX(i, n, shear, y)), Math.min(W, sliceX(i + 1, n, shear, y))];
 }
 
 function drawStage(sc: Scene, t: number) {
@@ -219,9 +258,9 @@ function drawStage(sc: Scene, t: number) {
     const dir = i % 2 === 0 ? -1 : 1;
     const oy = (1 - e) * H * dir;
     const poly = slicePoly(i, n, shear);
-    const xs = poly.map((q) => q[0]);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs);
-    const bw = x1 - x0;
+    const [vl, vr] = sliceVis(i, n, shear, H / 2);
+    const bw = vr - vl + shear;
+    const x0 = (vl + vr) / 2 - bw / 2, x1 = x0 + bw;
 
     g.save();
     g.translate(0, oy);
@@ -238,8 +277,8 @@ function drawStage(sc: Scene, t: number) {
 
     // รูป portrait (ชิดบน, ซูมช้าๆ)
     const [iw, ih] = dim(f.img);
-    const zoom = 1.05 + 0.06 * clamp(tp / 4);
-    const scl = Math.max(bw / iw, (H * 1.05) / ih) * zoom;
+    const zoom = 1.0 + 0.05 * clamp(tp / 4);
+    const scl = Math.max(bw / iw, H / ih) * zoom;
     const dw = iw * scl, dh = ih * scl;
     const dx = x0 + (bw - dw) / 2 + (i % 2 ? -1 : 1) * 26 * S * tp * 0.4;
     const dy = (H - dh) * 0.12;
@@ -258,9 +297,11 @@ function drawStage(sc: Scene, t: number) {
     }
 
     // ชื่อ
-    const cxm = (poly[0][0] + poly[1][0] + poly[2][0] + poly[3][0]) / 4;
+    const yn = H - 82 * S;
+    const [nl, nr] = sliceVis(i, n, shear, yn);
+    const cxm = (nl + nr) / 2;
     g.save();
-    g.translate(cxm - shear * 0.12, H - 82 * S);
+    g.translate(cxm, yn);
     g.transform(1, 0, -0.22, 1, 0, 0);
     g.textAlign = "center";
     g.font = `800 ${Math.max(18, 40 * S)}px "Noto Sans Thai", "Arial Black", system-ui, sans-serif`;
@@ -367,7 +408,7 @@ function drawStage(sc: Scene, t: number) {
 // ---------- รอยร้าว ----------
 function drawCracks(gl: Glass, t: number, alpha: number) {
   if (alpha <= 0) return;
-  const p = clamp(t / 0.5);
+  const p = clamp(t / (T.slam - 0.1));
   const front = easeOutCubic(p) * Math.hypot(W, H) * 0.55;
   ctx.save();
   // จุดกระแทกตรงกลางจอ
@@ -393,6 +434,21 @@ function drawCracks(gl: Glass, t: number, alpha: number) {
     }
     return true;
   };
+  // เส้นขอบเศษกระจก (แผ่ตามหลังรอยร้าวหลักเล็กน้อย)
+  const f2 = front * 0.92;
+  ctx.strokeStyle = `rgba(235,242,255,${0.6 * alpha})`;
+  ctx.lineWidth = 1.2 * S;
+  ctx.beginPath();
+  for (const e of gl.edges) {
+    if (e.ra > f2) continue;
+    ctx.moveTo(e.a[0], e.a[1]);
+    if (e.rb <= f2) ctx.lineTo(e.b[0], e.b[1]);
+    else {
+      const f = (f2 - e.ra) / (e.rb - e.ra);
+      ctx.lineTo(e.a[0] + (e.b[0] - e.a[0]) * f, e.a[1] + (e.b[1] - e.a[1]) * f);
+    }
+  }
+  ctx.stroke();
   for (const c of gl.cracks) { // แสงเรือง
     if (!trace(c)) continue;
     ctx.strokeStyle = `rgba(150,200,255,${0.22 * alpha})`;
@@ -424,7 +480,6 @@ function frame(sc: Scene, t: number) {
   ctx.clearRect(0, 0, W, H);
   ctx.globalAlpha = 1;
 
-  const arrive = clamp((t - T.fly) / (T.slam - T.fly));
   const exitFade = 1 - clamp((t - T.exit) / 0.45);
 
   // มืดลงทั้งจอ + vignette ตอนกระจกร้าว
@@ -432,26 +487,25 @@ function frame(sc: Scene, t: number) {
   vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(5,2,15,.7)");
   ctx.globalAlpha = clamp(t / 0.35) * exitFade;
   ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 0.88 * easeInCubic(arrive) * exitFade;
+  ctx.globalAlpha = 0.88 * clamp((t - T.slam) / 0.12) * exitFade;
   ctx.fillStyle = "#07040f"; ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 1;
 
   // รอยร้าว (หายไปเมื่อเศษพุ่งเข้า)
-  drawCracks(gl, t, 1 - clamp((t - T.fly) / 0.35));
+  drawCracks(gl, t, 1 - clamp((t - T.slam) / 0.3));
 
   // เศษกระจก
   const amp = shakeAmp(t);
   const shx = (Math.random() - 0.5) * amp, shy = (Math.random() - 0.5) * amp;
   for (const s of gl.shards) {
     let ox = 0, oy = 0, rot = 0, scl = 1, al = 1;
-    const u = clamp((t - T.fly - s.inDelay) / (T.slam - T.fly - 0.05));
-    if (t < T.fly + s.inDelay) continue;
+    if (t < T.slam) continue;
+    const u = clamp((t - T.slam) / 0.25);
     const e = easeOutCubic(u);
-    ox = s.dirx * s.inDist * (1 - e);
-    oy = s.diry * s.inDist * (1 - e);
-    rot = s.inRot * (1 - e);
-    scl = 1 + (s.inScale - 1) * (1 - e);
-    al = clamp(u * 3);
+    ox = s.dirx * s.inDist * 0.16 * (1 - e);
+    oy = s.diry * s.inDist * 0.16 * (1 - e);
+    rot = s.inRot * 0.18 * (1 - e);
+    scl = 1 + 0.07 * (1 - e);
 
     const es = t - T.exit - s.outDelay;
     if (es > 0) {
