@@ -69,13 +69,13 @@ interface Shard {
   inDelay: number; inDist: number; inRot: number; inScale: number;
   outDelay: number; vx: number; vy: number; vr: number; shade: number;
 }
-interface Crack { pts: Pt[]; rd: number[]; w: number; }
+interface Crack { pts: Pt[]; rd: number[]; w: number; a: number; }
 interface Glass {
   cracks: Crack[];
   shards: Shard[]; cx: number; cy: number; maxR: number;
 }
 
-// เศษกระจกแบบเดิม: แบ่งตามแนวรัศมีและวงรอบ จุดศูนย์กลางตรงกลางจอเป๊ะ
+// เศษกระจกชุดเดียว: ขอบของเศษหยักๆ ใช้เป็นทั้งรอยร้าวตอนเริ่ม และรอยแตกตอนกระจายออก
 function makeGlass(seed: number): Glass {
   const r = rng(seed);
   const cx = W / 2, cy = H / 2;
@@ -96,13 +96,57 @@ function makeGlass(seed: number): Glass {
     }
     grid.push(row);
   }
+  const gp = (k: number, i: number): Pt => grid[k][((i % R) + R) % R];
+  const vkey = (k: number, i: number) => (k === 0 ? "c" : `${k},${((i % R) + R) % R}`);
+
+  // ขอบแต่ละเส้นสร้างครั้งเดียว ใช้ร่วมกันทั้งสองเศษที่ติดกัน
+  const cache = new Map<string, Pt[]>();
+  const cracks: Crack[] = [];
+  const edge = (k1: number, i1: number, k2: number, i2: number): Pt[] => {
+    const ka = vkey(k1, i1), kb = vkey(k2, i2);
+    const A = gp(k1, i1), B = gp(k2, i2);
+    const flip = ka > kb;
+    const key = flip ? `${kb}|${ka}` : `${ka}|${kb}`;
+    let inner = cache.get(key);
+    if (!inner) {
+      const P = flip ? B : A, Q = flip ? A : B;
+      const dx = Q[0] - P[0], dy = Q[1] - P[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const m = len > 90 * S ? 2 : 1;
+      inner = [];
+      for (let q = 1; q <= m; q++) {
+        const f = q / (m + 1) + (r() - 0.5) * 0.12;
+        const off = (r() - 0.5) * len * 0.24;
+        inner.push([P[0] + dx * f + nx * off, P[1] + dy * f + ny * off]);
+      }
+      cache.set(key, inner);
+      const pts: Pt[] = [P, ...inner, Q];
+      const ring = k1 === k2;
+      const kk = Math.max(k1, k2);
+      cracks.push({
+        pts,
+        rd: pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy)),
+        w: ring ? 1.3 * S : Math.max(1.2, 2.8 - 0.3 * kk) * S,
+        a: ring ? 0.7 : 1,
+      });
+    }
+    return flip ? [...inner].reverse() : inner;
+  };
+
   const shards: Shard[] = [];
   for (let k = 0; k < K; k++) {
     for (let i = 0; i < R; i++) {
-      const j = (i + 1) % R;
-      const raw: Pt[] = k === 0
-        ? [grid[0][i], grid[1][j], grid[1][i]]
-        : [grid[k][i], grid[k][j], grid[k + 1][j], grid[k + 1][i]];
+      const j = i + 1;
+      const verts: [number, number][] = k === 0
+        ? [[0, i], [1, j], [1, i]]
+        : [[k, i], [k, j], [k + 1, j], [k + 1, i]];
+      const raw: Pt[] = [];
+      verts.forEach((v, idx) => {
+        const w = verts[(idx + 1) % verts.length];
+        raw.push(gp(v[0], v[1]));
+        raw.push(...edge(v[0], v[1], w[0], w[1]));
+      });
       const mx = raw.reduce((a, p) => a + p[0], 0) / raw.length;
       const my = raw.reduce((a, p) => a + p[1], 0) / raw.length;
       const pts = raw.map((p) => [p[0] - mx, p[1] - my] as Pt);
@@ -126,58 +170,7 @@ function makeGlass(seed: number): Glass {
       });
     }
   }
-  return { cracks: makeCracks(r, cx, cy), shards, cx, cy, maxR };
-}
-
-// รอยร้าวแบบสุ่มซิกแซก แตกกิ่ง ออกจากจุดกึ่งกลางจอ
-function makeCracks(r: () => number, cx: number, cy: number): Crack[] {
-  const out: Crack[] = [];
-  const reach = Math.hypot(W, H) * 0.52;
-  const rdist = (p: Pt) => Math.hypot(p[0] - cx, p[1] - cy);
-  const grow = (x: number, y: number, ang: number, len: number, w: number, depth: number) => {
-    const pts: Pt[] = [[x, y]];
-    let d = 0, a = ang;
-    while (d < len) {
-      const seg = (26 + r() * 58) * S;
-      a += (r() - 0.5) * 0.6;
-      x += Math.cos(a) * seg; y += Math.sin(a) * seg; d += seg;
-      pts.push([x, y]);
-      if (depth < 2 && r() < 0.24 && len - d > 80 * S) {
-        grow(x, y, a + (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.7), (len - d) * (0.35 + r() * 0.35), w * 0.62, depth + 1);
-      }
-    }
-    out.push({ pts, rd: pts.map(rdist), w });
-  };
-  const N = 11 + Math.floor(r() * 4);
-  const mains: Crack[] = [];
-  for (let i = 0; i < N; i++) {
-    const before = out.length;
-    grow(cx, cy, (i / N) * Math.PI * 2 + (r() - 0.5) * 0.5, reach * (0.5 + r() * 0.5), 2.6 * S, 0);
-    mains.push(out[out.length - 1]); // กิ่งหลักถูก push หลังกิ่งย่อย
-    void before;
-  }
-  // เส้นเชื่อมรอบๆ คล้ายใยแมงมุมของกระจก
-  const at = (c: Crack, rr: number): Pt | null => {
-    for (let k = 1; k < c.pts.length; k++) {
-      if (c.rd[k] >= rr && c.rd[k - 1] <= rr) {
-        const f = (rr - c.rd[k - 1]) / (c.rd[k] - c.rd[k - 1] || 1);
-        return [c.pts[k - 1][0] + (c.pts[k][0] - c.pts[k - 1][0]) * f, c.pts[k - 1][1] + (c.pts[k][1] - c.pts[k - 1][1]) * f];
-      }
-    }
-    return null;
-  };
-  [0.1, 0.19, 0.3].forEach((fr) => {
-    const rr = reach * fr;
-    for (let i = 0; i < mains.length; i++) {
-      if (r() < 0.3) continue;
-      const a = at(mains[i], rr), b = at(mains[(i + 1) % mains.length], rr);
-      if (!a || !b) continue;
-      const mid: Pt = [(a[0] + b[0]) / 2 + (r() - 0.5) * 22 * S, (a[1] + b[1]) / 2 + (r() - 0.5) * 22 * S];
-      const pts: Pt[] = [a, mid, b];
-      out.push({ pts, rd: pts.map(rdist), w: 1.2 * S });
-    }
-  });
-  return out;
+  return { cracks, shards, cx, cy, maxR };
 }
 
 // ---------- ฉากหลัก (วาดลง offscreen) ----------
@@ -377,30 +370,35 @@ function drawStage(sc: Scene, t: number) {
   }
 }
 
-// ---------- รอยร้าว ----------
+// ---------- รอยร้าว (ขอบเศษกระจกชุดเดียวกับที่จะแตกกระจาย) ----------
 function drawCracks(gl: Glass, t: number, alpha: number) {
   if (alpha <= 0) return;
   const p = clamp(t / (T.slam - 0.1));
   const front = easeOutCubic(p) * Math.hypot(W, H) * 0.55;
   ctx.save();
-  // จุดกระแทกตรงกลางจอ
-  const glow = ctx.createRadialGradient(gl.cx, gl.cy, 0, gl.cx, gl.cy, 140 * S);
-  glow.addColorStop(0, `rgba(255,255,255,${0.9 * alpha})`);
-  glow.addColorStop(0.35, `rgba(190,215,255,${0.35 * alpha})`);
-  glow.addColorStop(1, "rgba(190,215,255,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(gl.cx - 160 * S, gl.cy - 160 * S, 320 * S, 320 * S);
-
+  // จุดกระแทกตรงกลางจอ (หายไปหลังกระจกกระแทก)
+  const ga = 1 - clamp((t - T.slam) / 0.25);
+  if (ga > 0) {
+    const glow = ctx.createRadialGradient(gl.cx, gl.cy, 0, gl.cx, gl.cy, 140 * S);
+    glow.addColorStop(0, `rgba(255,255,255,${0.9 * ga})`);
+    glow.addColorStop(0.35, `rgba(190,215,255,${0.35 * ga})`);
+    glow.addColorStop(1, "rgba(190,215,255,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(gl.cx - 160 * S, gl.cy - 160 * S, 320 * S, 320 * S);
+  }
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   const trace = (c: Crack) => {
-    if (c.rd[0] > front) return false;
+    if (c.rd[0] > front && c.rd[c.rd.length - 1] > front) return false;
+    // ให้เริ่มจากปลายที่ใกล้กลางจอก่อน
+    const pts = c.rd[0] <= c.rd[c.rd.length - 1] ? c.pts : [...c.pts].reverse();
+    const rd = c.rd[0] <= c.rd[c.rd.length - 1] ? c.rd : [...c.rd].reverse();
     ctx.beginPath();
-    ctx.moveTo(c.pts[0][0], c.pts[0][1]);
-    for (let i = 1; i < c.pts.length; i++) {
-      if (c.rd[i] <= front) { ctx.lineTo(c.pts[i][0], c.pts[i][1]); continue; }
-      if (c.rd[i] > c.rd[i - 1]) {
-        const f = (front - c.rd[i - 1]) / (c.rd[i] - c.rd[i - 1]);
-        ctx.lineTo(c.pts[i - 1][0] + (c.pts[i][0] - c.pts[i - 1][0]) * f, c.pts[i - 1][1] + (c.pts[i][1] - c.pts[i - 1][1]) * f);
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      if (rd[i] <= front) { ctx.lineTo(pts[i][0], pts[i][1]); continue; }
+      if (rd[i] > rd[i - 1]) {
+        const f = (front - rd[i - 1]) / (rd[i] - rd[i - 1]);
+        ctx.lineTo(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f);
       }
       break;
     }
@@ -408,13 +406,13 @@ function drawCracks(gl: Glass, t: number, alpha: number) {
   };
   for (const c of gl.cracks) { // แสงเรือง
     if (!trace(c)) continue;
-    ctx.strokeStyle = `rgba(150,200,255,${0.22 * alpha})`;
+    ctx.strokeStyle = `rgba(150,200,255,${0.2 * alpha * c.a})`;
     ctx.lineWidth = c.w * 3.2;
     ctx.stroke();
   }
   for (const c of gl.cracks) { // เส้นคม
     if (!trace(c)) continue;
-    ctx.strokeStyle = `rgba(255,255,255,${0.95 * alpha})`;
+    ctx.strokeStyle = `rgba(255,255,255,${0.95 * alpha * c.a})`;
     ctx.lineWidth = c.w;
     ctx.stroke();
   }
@@ -449,7 +447,6 @@ function frame(sc: Scene, t: number) {
   ctx.globalAlpha = 1;
 
   // รอยร้าว (หายไปเมื่อเศษพุ่งเข้า)
-  drawCracks(gl, t, 1 - clamp((t - T.slam) / 0.3));
 
   // เศษกระจก
   const amp = shakeAmp(t);
@@ -487,11 +484,20 @@ function frame(sc: Scene, t: number) {
     ctx.fillStyle = `rgba(210,225,255,${sheen})`;
     ctx.fillRect(s.bx - s.cx, s.by - s.cy, s.bw, s.bh);
     ctx.restore();
-    ctx.strokeStyle = `rgba(235,242,255,${0.16 + 0.54 * clamp(es / 0.15)})`;
-    ctx.lineWidth = 1.4 * S;
-    ctx.stroke();
+    if (es > 0) {
+      ctx.strokeStyle = `rgba(235,242,255,${0.7 * clamp(es / 0.1)})`;
+      ctx.lineWidth = 1.4 * S;
+      ctx.stroke();
+    }
     ctx.restore();
   }
+
+  // รอยร้าว: ต่อเนื่องตั้งแต่เริ่มจนถึงตอนแตกกระจาย (ตอนแตกเศษแต่ละชิ้นพาขอบของตัวเองไปเอง)
+  const crackAlpha = t < T.slam ? 1 : t < T.exit ? 1 - 0.45 * clamp((t - T.slam) / 0.3) : 0;
+  ctx.save();
+  ctx.translate(shx, shy);
+  drawCracks(gl, t, crackAlpha);
+  ctx.restore();
 
   // แฟลช
   ctx.globalAlpha = 1;
@@ -553,11 +559,22 @@ async function run() {
     rays: Array.from({ length: 64 }, () => ({ a: r() * Math.PI * 2, w: 0.004 + r() * 0.014, al: 0.03 + r() * 0.1 })),
   };
 
-  if (soundOk) audio!.play(fighters.length);
+  const custom = soundOk && !!payload.shatterUrl;
+  let shatterEl: HTMLAudioElement | null = null;
+  if (custom) {
+    shatterEl = new Audio(payload.shatterUrl);
+    shatterEl.preload = "auto";
+  }
+  let shatterPlayed = false;
+  if (soundOk) audio!.play(fighters.length, custom);
 
   const start = performance.now();
   const loop = () => {
     const t = (performance.now() - start) / 1000;
+    if (shatterEl && !shatterPlayed && t >= T.exit) {
+      shatterPlayed = true;
+      shatterEl.play().catch(() => {});
+    }
     if (t >= T.end) return finish(audio);
     frame(sc, t);
     requestAnimationFrame(loop);

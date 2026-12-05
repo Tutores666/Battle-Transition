@@ -1,5 +1,6 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { CH_PLAY, META_PLAYER, META_STATE, Fighter, PlayPayload, PlayerProfile } from "./shared";
+import { BattleAudio } from "./audio";
 import { loadProfile, publishProfile, saveProfile } from "./playerProfile";
 
 const MAX_FIGHTERS = 6;
@@ -9,6 +10,7 @@ interface State {
   title: string;
   subtitle: string;
   sound: boolean;
+  shatterUrl: string;
 }
 
 let state: State = {
@@ -16,6 +18,7 @@ let state: State = {
   title: "BATTLE START",
   subtitle: "เข้าสู่การต่อสู้",
   sound: true,
+  shatterUrl: "",
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -88,6 +91,7 @@ function render() {
   ($("title") as HTMLInputElement).value = state.title;
   ($("subtitle") as HTMLInputElement).value = state.subtitle;
   ($("sound") as HTMLInputElement).checked = state.sound;
+  ($("shatterUrl") as HTMLInputElement).value = state.shatterUrl;
 }
 
 // อ่านโปรไฟล์ล่าสุดของผู้เล่นในห้อง (ไม่นับ GM)
@@ -152,6 +156,7 @@ async function buildPayload(): Promise<PlayPayload> {
     title: state.title.trim() || "BATTLE START",
     subtitle: state.subtitle.trim(),
     sound: state.sound,
+    shatterUrl: state.shatterUrl.trim(),
   };
 }
 
@@ -172,6 +177,17 @@ async function startGM() {
   $("clearAll").onclick = () => { state.fighters = []; save(); render(); };
   $("title").oninput = (e) => { state.title = (e.target as HTMLInputElement).value; save(); };
   $("subtitle").oninput = (e) => { state.subtitle = (e.target as HTMLInputElement).value; save(); };
+  $("shatterUrl").oninput = (e) => { state.shatterUrl = (e.target as HTMLInputElement).value; save(); };
+  $("testSound").onclick = async () => {
+    const url = state.shatterUrl.trim();
+    if (url) {
+      try { await new Audio(url).play(); toast("กำลังเล่นไฟล์เสียงของคุณ"); }
+      catch { toast("เล่นไฟล์เสียงไม่ได้ ตรวจลิงก์อีกครั้ง"); }
+      return;
+    }
+    const ok = await new BattleAudio().test();
+    toast(ok ? "กำลังเล่นเสียงทดสอบ" : "เบราว์เซอร์ไม่ให้เล่นเสียง");
+  };
   $("sound").onchange = (e) => { state.sound = (e.target as HTMLInputElement).checked; save(); };
 
   $("playAll").onclick = async () => {

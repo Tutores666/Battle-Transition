@@ -22,6 +22,7 @@ export interface PlayPayload {
   title: string;
   subtitle: string;
   sound: boolean;
+  shatterUrl?: string; // ลิงก์ไฟล์เสียงกระจกแตกของตัวเอง (ไม่ใส่ = ใช้เสียงสังเคราะห์)
 }
 
 // จังหวะเวลาของเอฟเฟกต์ (วินาที) ใช้ร่วมกันระหว่างภาพกับเสียง
