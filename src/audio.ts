@@ -81,8 +81,8 @@ export class BattleAudio {
     });
     this.tone(at(0), 0.6, "sine", 70, 38, 0.7, 0.004); // ตุบแรก
 
-    // 2) เสียงไต่ขึ้นก่อนกระแทก
-    this.burst(at(0.1), T.slam - 0.1, "bandpass", 250, 5200, 0.45, 0.4, 1.2);
+    // 2) เศษกระจกพุ่งเข้า
+    this.burst(at(T.fly - 0.05), T.slam - T.fly + 0.05, "bandpass", 250, 5200, 0.45, 0.45, 1.2);
 
     // 3) กระจกชนกัน
     this.tone(at(T.slam), 0.7, "sine", 150, 32, 1.0, 0.003);
