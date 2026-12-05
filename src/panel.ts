@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { CH_PLAY, META_PLAYER, META_STATE, Fighter, PlayPayload, PlayerProfile } from "./shared";
+import { AUDIO_ID, CH_PLAY, META_PLAYER, META_STATE, Fighter, PlayPayload, PlayerProfile } from "./shared";
 import { BattleAudio } from "./audio";
 import { loadProfile, publishProfile, saveProfile } from "./playerProfile";
 
@@ -26,6 +26,25 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 function toast(msg: string, id = "toast") {
   $(id).textContent = msg;
   window.setTimeout(() => ($(id).textContent = ""), 4500);
+}
+
+// เปิดหน้าเล็กๆ มุมซ้ายล่างค้างไว้ ให้กดครั้งเดียวเพื่อปลดล็อกเสียง
+async function openAudioHost() {
+  try {
+    const h = await OBR.viewport.getHeight();
+    await OBR.popover.open({
+      id: AUDIO_ID,
+      url: "/audio-host.html",
+      width: 210,
+      height: 48,
+      anchorReference: "POSITION",
+      anchorPosition: { left: 12, top: Math.max(0, h - 70) },
+      anchorOrigin: { horizontal: "LEFT", vertical: "TOP" },
+      transformOrigin: { horizontal: "LEFT", vertical: "TOP" },
+      disableClickAway: true,
+      marginThreshold: 0,
+    } as any);
+  } catch {}
 }
 
 // ================= มุมมอง GM =================
@@ -173,6 +192,7 @@ async function startGM() {
   render();
 
   $("pullPlayers").onclick = pullPlayers;
+  $("openAudioGM").onclick = openAudioHost;
   $("addSel").onclick = addSelected;
   $("clearAll").onclick = () => { state.fighters = []; save(); render(); };
   $("title").oninput = (e) => { state.title = (e.target as HTMLInputElement).value; save(); };
@@ -221,6 +241,7 @@ async function startPlayer() {
   };
 
   $("meSave").onclick = () => commit();
+  $("openAudioP").onclick = openAudioHost;
   urlEl.onchange = () => commit();
 
   $("pickAsset").onclick = async () => {

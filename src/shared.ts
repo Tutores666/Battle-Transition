@@ -2,6 +2,9 @@ export const NS = "com.slf.battle-cutscene";
 export const CH_PLAY = `${NS}/play`;
 export const META_STATE = `${NS}/state`;
 export const META_PLAYER = `${NS}/player`;
+export const CH_START = `${NS}/start`;
+export const AUDIO_ID = `${NS}/audio-host`;
+export const AUDIO_FLAG = `${NS}/audio-host-alive`;
 export const MODAL_ID = `${NS}/overlay`;
 
 export interface Fighter {

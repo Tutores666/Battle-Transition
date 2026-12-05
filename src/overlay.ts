@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { MODAL_ID, PlayPayload, T } from "./shared";
+import { AUDIO_FLAG, CH_START, MODAL_ID, PlayPayload, T } from "./shared";
 import { BattleAudio } from "./audio";
 
 type Img = CanvasImageSource & { width: number; height: number };
@@ -69,7 +69,7 @@ interface Shard {
   inDelay: number; inDist: number; inRot: number; inScale: number;
   outDelay: number; vx: number; vy: number; vr: number; shade: number;
 }
-interface Crack { pts: Pt[]; rd: number[]; w: number; a: number; }
+interface Crack { pts: Pt[]; rd: number[]; w: number; a: number; sp: number; }
 interface Glass {
   cracks: Crack[];
   shards: Shard[]; cx: number; cy: number; maxR: number;
@@ -129,6 +129,7 @@ function makeGlass(seed: number): Glass {
         rd: pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy)),
         w: ring ? 1.3 * S : Math.max(1.2, 2.8 - 0.3 * kk) * S,
         a: ring ? 0.7 : 1,
+        sp: 0.9 + r() * 0.2,
       });
     }
     return flip ? [...inner].reverse() : inner;
@@ -170,6 +171,40 @@ function makeGlass(seed: number): Glass {
       });
     }
   }
+
+  // รอยร้าวเส้นเล็กแตกแขนง + จุดกระแทกแตกละเอียดตรงกลาง (ตกแต่งอย่างเดียว ไม่ได้เป็นขอบเศษ)
+  const mk = (pts: Pt[], w: number, a: number) =>
+    cracks.push({ pts, rd: pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy)), w, a, sp: 0.9 + r() * 0.2 });
+  const base = cracks.filter((c) => c.a === 1 && c.pts.length >= 3);
+  for (const c of base) {
+    if (r() > 0.6) continue;
+    const si = Math.floor(r() * (c.pts.length - 1));
+    const P = c.pts[si], Q = c.pts[si + 1], f = 0.2 + r() * 0.6;
+    let px = P[0] + (Q[0] - P[0]) * f, py = P[1] + (Q[1] - P[1]) * f;
+    let ang = Math.atan2(Q[1] - P[1], Q[0] - P[0]) + (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.9);
+    const pts: Pt[] = [[px, py]];
+    const n = 2 + Math.floor(r() * 2);
+    for (let q = 0; q < n; q++) {
+      const l = (14 + r() * 40) * S;
+      ang += (r() - 0.5) * 0.7;
+      px += Math.cos(ang) * l; py += Math.sin(ang) * l;
+      pts.push([px, py]);
+    }
+    mk(pts, 0.9 * S, 0.55);
+  }
+  for (let q = 0; q < 34; q++) {
+    let ang = r() * Math.PI * 2;
+    let px = cx + Math.cos(ang) * (4 + r() * 14) * S, py = cy + Math.sin(ang) * (4 + r() * 14) * S;
+    const pts: Pt[] = [[px, py]];
+    const n = 1 + Math.floor(r() * 3);
+    for (let k = 0; k < n; k++) {
+      const l = (10 + r() * 34) * S;
+      ang += (r() - 0.5) * 0.9;
+      px += Math.cos(ang) * l; py += Math.sin(ang) * l;
+      pts.push([px, py]);
+    }
+    mk(pts, 1.1 * S, 0.8);
+  }
   return { cracks, shards, cx, cy, maxR };
 }
 
@@ -181,6 +216,7 @@ interface Scene {
   glass: Glass;
   motes: { x: number; y: number; sp: number; r: number; ph: number }[];
   rays: { a: number; w: number; al: number }[];
+  chips: { a: number; sp: number; rot: number; rs: number; size: number }[];
 }
 
 // ขอบช่อง: ขอบนอกสุดอยู่นอกจอ ช่องในจอทุกช่องกว้างเท่ากัน
@@ -371,50 +407,72 @@ function drawStage(sc: Scene, t: number) {
 }
 
 // ---------- รอยร้าว (ขอบเศษกระจกชุดเดียวกับที่จะแตกกระจาย) ----------
+function visiblePts(c: Crack, front: number): Pt[] | null {
+  const f = front * c.sp;
+  const fwd = c.rd[0] <= c.rd[c.rd.length - 1];
+  const pts = fwd ? c.pts : [...c.pts].reverse();
+  const rd = fwd ? c.rd : [...c.rd].reverse();
+  if (rd[0] > f) return null;
+  const out: Pt[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    if (rd[i] <= f) { out.push(pts[i]); continue; }
+    if (rd[i] > rd[i - 1]) {
+      const k = (f - rd[i - 1]) / (rd[i] - rd[i - 1]);
+      out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k]);
+    }
+    break;
+  }
+  return out.length >= 2 ? out : null;
+}
+
 function drawCracks(gl: Glass, t: number, alpha: number) {
   if (alpha <= 0) return;
   const p = clamp(t / (T.slam - 0.1));
-  const front = easeOutCubic(p) * Math.hypot(W, H) * 0.55;
+  const front = (1 - Math.pow(1 - p, 4)) * Math.hypot(W, H) * 0.58;
   ctx.save();
   // จุดกระแทกตรงกลางจอ (หายไปหลังกระจกกระแทก)
   const ga = 1 - clamp((t - T.slam) / 0.25);
   if (ga > 0) {
-    const glow = ctx.createRadialGradient(gl.cx, gl.cy, 0, gl.cx, gl.cy, 140 * S);
-    glow.addColorStop(0, `rgba(255,255,255,${0.9 * ga})`);
-    glow.addColorStop(0.35, `rgba(190,215,255,${0.35 * ga})`);
+    const glow = ctx.createRadialGradient(gl.cx, gl.cy, 0, gl.cx, gl.cy, 150 * S);
+    glow.addColorStop(0, `rgba(255,255,255,${0.95 * ga})`);
+    glow.addColorStop(0.3, `rgba(200,225,255,${0.4 * ga})`);
     glow.addColorStop(1, "rgba(190,215,255,0)");
     ctx.fillStyle = glow;
-    ctx.fillRect(gl.cx - 160 * S, gl.cy - 160 * S, 320 * S, 320 * S);
+    ctx.fillRect(gl.cx - 170 * S, gl.cy - 170 * S, 340 * S, 340 * S);
   }
   ctx.lineCap = "round"; ctx.lineJoin = "round";
-  const trace = (c: Crack) => {
-    if (c.rd[0] > front && c.rd[c.rd.length - 1] > front) return false;
-    // ให้เริ่มจากปลายที่ใกล้กลางจอก่อน
-    const pts = c.rd[0] <= c.rd[c.rd.length - 1] ? c.pts : [...c.pts].reverse();
-    const rd = c.rd[0] <= c.rd[c.rd.length - 1] ? c.rd : [...c.rd].reverse();
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) {
-      if (rd[i] <= front) { ctx.lineTo(pts[i][0], pts[i][1]); continue; }
-      if (rd[i] > rd[i - 1]) {
-        const f = (front - rd[i - 1]) / (rd[i] - rd[i - 1]);
-        ctx.lineTo(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f);
-      }
-      break;
-    }
-    return true;
-  };
-  for (const c of gl.cracks) { // แสงเรือง
-    if (!trace(c)) continue;
-    ctx.strokeStyle = `rgba(150,200,255,${0.2 * alpha * c.a})`;
-    ctx.lineWidth = c.w * 3.2;
-    ctx.stroke();
+  const vis: { c: Crack; v: Pt[] }[] = [];
+  for (const c of gl.cracks) {
+    const v = visiblePts(c, front);
+    if (v) vis.push({ c, v });
   }
-  for (const c of gl.cracks) { // เส้นคม
-    if (!trace(c)) continue;
-    ctx.strokeStyle = `rgba(255,255,255,${0.95 * alpha * c.a})`;
-    ctx.lineWidth = c.w;
-    ctx.stroke();
+  const path = (v: Pt[], dx = 0) => {
+    ctx.beginPath();
+    ctx.moveTo(v[0][0] + dx, v[0][1]);
+    for (let i = 1; i < v.length; i++) ctx.lineTo(v[i][0] + dx, v[i][1]);
+  };
+  // 1) แสงเรืองรอบรอยร้าว
+  ctx.strokeStyle = `rgba(150,195,255,${0.17 * alpha})`;
+  for (const { c, v } of vis) { path(v); ctx.lineWidth = c.w * 3.6; ctx.globalAlpha = c.a; ctx.stroke(); }
+  // 2) ขอบสีฟ้า/ชมพูเหลื่อมกันเล็กน้อย เหมือนแสงหักเหในกระจก
+  for (const { c, v } of vis) {
+    if (c.a < 1) continue;
+    ctx.globalAlpha = 0.4 * alpha;
+    ctx.lineWidth = Math.max(1, c.w * 0.8);
+    ctx.strokeStyle = "rgb(90,225,255)"; path(v, -0.9 * S); ctx.stroke();
+    ctx.strokeStyle = "rgb(255,110,205)"; path(v, 0.9 * S); ctx.stroke();
+  }
+  // 3) แกนเส้นสีขาว หนาที่โคน เรียวไปที่ปลาย
+  ctx.strokeStyle = "rgb(255,255,255)";
+  for (const { c, v } of vis) {
+    ctx.globalAlpha = Math.min(1, 0.95 * alpha * c.a);
+    for (let i = 1; i < v.length; i++) {
+      ctx.lineWidth = Math.max(0.7, c.w * (1 - 0.6 * (i / (v.length - 1))));
+      ctx.beginPath();
+      ctx.moveTo(v[i - 1][0], v[i - 1][1]);
+      ctx.lineTo(v[i][0], v[i][1]);
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -422,6 +480,7 @@ function drawCracks(gl: Glass, t: number, alpha: number) {
 // ---------- วาดทั้งเฟรม ----------
 function shakeAmp(t: number) {
   let a = 0;
+  if (t < 0.6) a += 10 * S * Math.exp(-t * 8);
   if (t >= T.slam) a += 20 * S * Math.exp(-(t - T.slam) * 7);
   if (t >= T.title) a += 11 * S * Math.exp(-(t - T.title) * 9);
   if (t >= T.exit) a += 14 * S * Math.exp(-(t - T.exit) * 8);
@@ -492,12 +551,46 @@ function frame(sc: Scene, t: number) {
     ctx.restore();
   }
 
+  // เศษกระจกชิ้นเล็กๆ กระเด็นจากจุดกระแทก
+  if (t < 1.0) {
+    ctx.save();
+    ctx.translate(shx, shy);
+    for (const c of sc.chips) {
+      const k = clamp(t / 1.0);
+      const d = c.sp * S * (1 - Math.pow(1 - k, 2));
+      const x = gl.cx + Math.cos(c.a) * d, y = gl.cy + Math.sin(c.a) * d + 70 * S * k * k;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(c.rot + t * c.rs);
+      ctx.fillStyle = `rgba(225,238,255,${0.85 * (1 - k)})`;
+      const z = c.size * S;
+      ctx.beginPath(); ctx.moveTo(-z, z * 0.6); ctx.lineTo(z * 1.2, 0); ctx.lineTo(-z * 0.4, -z); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   // รอยร้าว: ต่อเนื่องตั้งแต่เริ่มจนถึงตอนแตกกระจาย (ตอนแตกเศษแต่ละชิ้นพาขอบของตัวเองไปเอง)
   const crackAlpha = t < T.slam ? 1 : t < T.exit ? 1 - 0.45 * clamp((t - T.slam) / 0.3) : 0;
   ctx.save();
   ctx.translate(shx, shy);
   drawCracks(gl, t, crackAlpha);
   ctx.restore();
+
+  // แสงสะท้อนวิ่งผ่านกระจกหลังกระแทก
+  const gk = clamp((t - T.slam) / 0.6);
+  if (gk > 0 && gk < 1) {
+    const gx = -0.3 * W + (1.6 * W) * easeOutCubic(gk);
+    ctx.save();
+    ctx.transform(1, 0, -0.35, 1, 0, 0);
+    const lg = ctx.createLinearGradient(gx - 140 * S, 0, gx + 140 * S, 0);
+    lg.addColorStop(0, "rgba(255,255,255,0)");
+    lg.addColorStop(0.5, `rgba(255,255,255,${0.22 * (1 - gk)})`);
+    lg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = lg;
+    ctx.fillRect(-W, 0, W * 3, H);
+    ctx.restore();
+  }
 
   // แฟลช
   ctx.globalAlpha = 1;
@@ -539,7 +632,9 @@ async function run() {
   const payload = parsePayload();
   resize();
 
-  const audio = payload.sound ? new BattleAudio() : null;
+  let hostAlive = false;
+  try { hostAlive = Date.now() - Number(localStorage.getItem(AUDIO_FLAG) || 0) < 3500; } catch {}
+  const audio = payload.sound && !hostAlive ? new BattleAudio() : null;
   const soundOk = audio ? await audio.unlock() : false;
 
   const fighters = await Promise.all(
@@ -556,9 +651,13 @@ async function run() {
     subtitle: payload.subtitle,
     glass: makeGlass((Math.random() * 1e9) | 0),
     motes: Array.from({ length: 46 }, () => ({ x: r(), y: r(), sp: 40 + r() * 90, r: 1 + r() * 2.4, ph: r() * 6 })),
+    chips: Array.from({ length: 30 }, () => ({ a: r() * Math.PI * 2, sp: 140 + r() * 420, rot: r() * 6, rs: (r() - 0.5) * 10, size: 3 + r() * 7 })),
     rays: Array.from({ length: 64 }, () => ({ a: r() * Math.PI * 2, w: 0.004 + r() * 0.014, al: 0.03 + r() * 0.1 })),
   };
 
+  if (OBR.isAvailable) {
+    OBR.broadcast.sendMessage(CH_START, { n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "" }, { destination: "LOCAL" });
+  }
   const custom = soundOk && !!payload.shatterUrl;
   let shatterEl: HTMLAudioElement | null = null;
   if (custom) {

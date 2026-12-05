@@ -10,6 +10,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         background: resolve(__dirname, "background.html"),
         overlay: resolve(__dirname, "overlay.html"),
+        audioHost: resolve(__dirname, "audio-host.html"),
       },
     },
   },

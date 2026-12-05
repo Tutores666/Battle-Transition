@@ -176,7 +176,7 @@ export class BattleAudio {
     return true;
   }
 
-  close() {
-    setTimeout(() => this.ctx.close().catch(() => {}), 3500);
+  close(delay = 3500) {
+    setTimeout(() => this.ctx.close().catch(() => {}), delay);
   }
 }
