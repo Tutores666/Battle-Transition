@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { AUDIO_ID, CH_PLAY, META_PLAYER, META_STATE, Fighter, PlayPayload, PlayerProfile } from "./shared";
+import { AUDIO_ID, BattleStyle, CH_PLAY, META_PLAYER, META_STATE, Fighter, PlayPayload, PlayerProfile } from "./shared";
 import { BattleAudio } from "./audio";
 import { loadProfile, publishProfile, saveProfile } from "./playerProfile";
 
@@ -11,6 +11,7 @@ interface State {
   subtitle: string;
   sound: boolean;
   shatterUrl: string;
+  style: BattleStyle;
 }
 
 let state: State = {
@@ -19,6 +20,7 @@ let state: State = {
   subtitle: "เข้าสู่การต่อสู้",
   sound: true,
   shatterUrl: "",
+  style: "crack",
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -111,6 +113,7 @@ function render() {
   ($("subtitle") as HTMLInputElement).value = state.subtitle;
   ($("sound") as HTMLInputElement).checked = state.sound;
   ($("shatterUrl") as HTMLInputElement).value = state.shatterUrl;
+  ($("style") as HTMLSelectElement).value = state.style;
 }
 
 // อ่านโปรไฟล์ล่าสุดของผู้เล่นในห้อง (ไม่นับ GM)
@@ -176,6 +179,7 @@ async function buildPayload(): Promise<PlayPayload> {
     subtitle: state.subtitle.trim(),
     sound: state.sound,
     shatterUrl: state.shatterUrl.trim(),
+    style: state.style,
   };
 }
 
@@ -197,6 +201,7 @@ async function startGM() {
   $("clearAll").onclick = () => { state.fighters = []; save(); render(); };
   $("title").oninput = (e) => { state.title = (e.target as HTMLInputElement).value; save(); };
   $("subtitle").oninput = (e) => { state.subtitle = (e.target as HTMLInputElement).value; save(); };
+  $("style").onchange = (e) => { state.style = (e.target as HTMLSelectElement).value as BattleStyle; save(); };
   $("shatterUrl").oninput = (e) => { state.shatterUrl = (e.target as HTMLInputElement).value; save(); };
   $("testSound").onclick = async () => {
     const url = state.shatterUrl.trim();

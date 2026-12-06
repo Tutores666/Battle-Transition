@@ -1,5 +1,11 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { AUDIO_FLAG, CH_START, MODAL_ID, PlayPayload, T } from "./shared";
+
+type Timeline = { fly?: number; slam: number; panels: number; title: number; exit: number; end: number; hits?: number[] };
+// แบบที่ 2: โชว์ตัวละครให้ครบก่อน แล้วกระแทกสามครั้ง รอยร้าวค่อยๆ ลามจนแตก
+const TL2: Timeline = { slam: -10, panels: 0.15, title: 1.7, exit: 4.3, end: 5.5, hits: [2.7, 3.15, 3.6] };
+let TL: Timeline = T;
+let STYLE = 1;
 import { BattleAudio } from "./audio";
 
 type Img = CanvasImageSource & { width: number; height: number };
@@ -68,7 +74,6 @@ interface Shard {
   ring: number; dirx: number; diry: number;
   inDelay: number; inDist: number; inRot: number; inScale: number;
   outDelay: number; vx: number; vy: number; vr: number; shade: number;
-  bd: number; br: number; // ตำแหน่งที่เหลื่อมไปเล็กน้อยหลังกระจกแตกร้าว
 }
 interface Crack { pts: Pt[]; rd: number[]; w: number; a: number; sp: number; }
 interface Glass {
@@ -80,19 +85,22 @@ interface Glass {
 function makeGlass(seed: number): Glass {
   const r = rng(seed);
   const cx = W / 2, cy = H / 2;
-  const R = 18, K = 6;
+  const R = 13, K = 6;
   const maxR = Math.hypot(W, H) * 0.78;
   const radii = [0];
   for (let k = 1; k <= K; k++) radii.push(maxR * Math.pow(k / K, 1.55));
   const angles: number[] = [];
   for (let i = 0; i < R; i++) angles.push(((i + (r() - 0.5) * 0.65) / R) * Math.PI * 2);
+  // รอยร้าวแต่ละเส้นยาวไม่เท่ากัน (บางเส้นหยุดกลางจอ)
+  const lf: number[] = [];
+  for (let i = 0; i < R; i++) lf.push(0.5 + 0.5 * r());
   const grid: Pt[][] = [];
   for (let k = 0; k <= K; k++) {
     const row: Pt[] = [];
     for (let i = 0; i < R; i++) {
       if (k === 0) { row.push([cx, cy]); continue; }
       const spacing = radii[k] - radii[k - 1];
-      const rr = radii[k] + (r() - 0.5) * spacing * 0.45;
+      const rr = radii[k] + (r() - 0.5) * spacing * 0.7;
       row.push([cx + Math.cos(angles[i]) * rr, cy + Math.sin(angles[i]) * rr]);
     }
     grid.push(row);
@@ -118,20 +126,28 @@ function makeGlass(seed: number): Glass {
       inner = [];
       for (let q = 1; q <= m; q++) {
         const f = q / (m + 1) + (r() - 0.5) * 0.12;
-        const off = (r() - 0.5) * len * 0.15;
+        const off = (r() - 0.5) * len * 0.07;
         inner.push([P[0] + dx * f + nx * off, P[1] + dy * f + ny * off]);
       }
       cache.set(key, inner);
       const pts: Pt[] = [P, ...inner, Q];
-      const ring = k1 === k2;
+      // ชนิดของเส้น: รัศมี (ยาวออกจากจุดกระแทก) / เส้นเฉียงตัดเป็นสามเหลี่ยม / เส้นวงรอบ (โชว์บางเส้น)
       const kk = Math.max(k1, k2);
-      cracks.push({
-        pts,
-        rd: pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy)),
-        w: ring ? 1.2 * S : Math.max(1.6, 5.4 - 0.8 * kk) * S,
-        a: ring ? 0.4 : 1,
-        sp: 0.9 + r() * 0.2,
-      });
+      const outerI = k1 > k2 ? i1 : i2;
+      const ray = ((outerI % R) + R) % R;
+      const radial = k1 === 0 || k2 === 0 || (k1 !== k2 && (((i1 % R) + R) % R) === (((i2 % R) + R) % R));
+      const ringEdge = k1 === k2;
+      const within = radii[Math.min(k1, k2)] <= lf[ray] * Math.hypot(W, H) * 0.55;
+      const show = within && (!ringEdge || r() < 0.4);
+      if (show) {
+        cracks.push({
+          pts,
+          rd: pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy)),
+          w: radial ? Math.max(1.4, 3.6 - 0.45 * kk) * S : ringEdge ? 1.1 * S : Math.max(1.1, 2.0 - 0.15 * kk) * S,
+          a: radial ? 1 : ringEdge ? 0.5 : 0.85,
+          sp: 0.9 + r() * 0.2,
+        });
+      }
     }
     return flip ? [...inner].reverse() : inner;
   };
@@ -140,38 +156,41 @@ function makeGlass(seed: number): Glass {
   for (let k = 0; k < K; k++) {
     for (let i = 0; i < R; i++) {
       const j = i + 1;
-      const verts: [number, number][] = k === 0
-        ? [[0, i], [1, j], [1, i]]
-        : [[k, i], [k, j], [k + 1, j], [k + 1, i]];
-      const raw: Pt[] = [];
-      verts.forEach((v, idx) => {
-        const w = verts[(idx + 1) % verts.length];
-        raw.push(gp(v[0], v[1]));
-        raw.push(...edge(v[0], v[1], w[0], w[1]));
-      });
-      const mx = raw.reduce((a, p) => a + p[0], 0) / raw.length;
-      const my = raw.reduce((a, p) => a + p[1], 0) / raw.length;
-      const pts = raw.map((p) => [p[0] - mx, p[1] - my] as Pt);
-      const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
-      const bx = Math.min(...xs) - 2, by = Math.min(...ys) - 2;
-      const bw = Math.max(...xs) - bx + 2, bh = Math.max(...ys) - by + 2;
-      let dx = mx - cx, dy = my - cy;
-      const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
-      const speed = 380 + r() * 1100;
-      shards.push({
-        pts, cx: mx, cy: my, bx, by, bw, bh, ring: k, dirx: dx, diry: dy,
-        inDelay: k * 0.035 + r() * 0.09,
-        inDist: (160 + r() * 520) * S,
-        inRot: (r() - 0.5) * 1.3,
-        inScale: 1.2 + r() * 0.5,
-        outDelay: k * 0.03 + r() * 0.12,
-        vx: dx * speed * S + (r() - 0.5) * 260 * S,
-        vy: dy * speed * S + (r() - 0.5) * 260 * S - 120 * S,
-        vr: (r() - 0.5) * 7,
-        shade: r(),
-        bd: (5 + r() * 11) * S,
-        br: (r() - 0.5) * 0.05,
-      });
+      // ช่องวงรอบถูกตัดเป็นสามเหลี่ยม 2 ชิ้น ตามเส้นเฉียงที่สุ่ม
+      const sets: [number, number][][] = k === 0
+        ? [[[0, i], [1, j], [1, i]]]
+        : r() < 0.5
+          ? [[[k, i], [k, j], [k + 1, j]], [[k, i], [k + 1, j], [k + 1, i]]]
+          : [[[k, i], [k, j], [k + 1, i]], [[k, j], [k + 1, j], [k + 1, i]]];
+      for (const verts of sets) {
+        const raw: Pt[] = [];
+        verts.forEach((v, idx) => {
+          const w = verts[(idx + 1) % verts.length];
+          raw.push(gp(v[0], v[1]));
+          raw.push(...edge(v[0], v[1], w[0], w[1]));
+        });
+        const mx = raw.reduce((a, p) => a + p[0], 0) / raw.length;
+        const my = raw.reduce((a, p) => a + p[1], 0) / raw.length;
+        const pts = raw.map((p) => [p[0] - mx, p[1] - my] as Pt);
+        const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
+        const bx = Math.min(...xs) - 2, by = Math.min(...ys) - 2;
+        const bw = Math.max(...xs) - bx + 2, bh = Math.max(...ys) - by + 2;
+        let dx = mx - cx, dy = my - cy;
+        const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+        const speed = 380 + r() * 1100;
+        shards.push({
+          pts, cx: mx, cy: my, bx, by, bw, bh, ring: k, dirx: dx, diry: dy,
+          inDelay: k * 0.035 + r() * 0.09,
+          inDist: (160 + r() * 520) * S,
+          inRot: (r() - 0.5) * 1.3,
+          inScale: 1.2 + r() * 0.5,
+          outDelay: k * 0.03 + r() * 0.12,
+          vx: dx * speed * S + (r() - 0.5) * 260 * S,
+          vy: dy * speed * S + (r() - 0.5) * 260 * S - 120 * S,
+          vr: (r() - 0.5) * 7,
+          shade: r(),
+        });
+      }
     }
   }
 
@@ -219,7 +238,6 @@ interface Scene {
   glass: Glass;
   motes: { x: number; y: number; sp: number; r: number; ph: number }[];
   rays: { a: number; w: number; al: number }[];
-  burst: number[];
   chips: { a: number; sp: number; rot: number; rs: number; size: number }[];
 }
 
@@ -253,10 +271,10 @@ function drawStage(sc: Scene, t: number) {
 
   const n = sc.fighters.length;
   const shear = H * 0.2;
-  const tp = t - T.panels;
+  const tp = t - TL.panels;
 
   sc.fighters.forEach((f, i) => {
-    const lt = t - (T.panels + i * 0.12);
+    const lt = t - (TL.panels + i * 0.12);
     const p = clamp(lt / 0.6);
     if (p <= 0) return;
     const e = easeOutBack(p);
@@ -335,7 +353,7 @@ function drawStage(sc: Scene, t: number) {
   });
 
   // เส้นความเร็วพุ่งออกจากกลางจอ
-  const fadeIn = clamp((t - T.panels - 0.3) / 0.6);
+  const fadeIn = clamp((t - TL.panels - 0.3) / 0.6);
   if (fadeIn > 0) {
     g.save();
     g.globalCompositeOperation = "lighter";
@@ -360,7 +378,7 @@ function drawStage(sc: Scene, t: number) {
   }
 
   // ข้อความหลัก
-  const lt = t - T.title;
+  const lt = t - TL.title;
   if (lt > 0) {
     const p = clamp(lt / 0.3);
     const scl = 1 + (1 - easeOutExpo(p)) * 2.4;
@@ -410,37 +428,6 @@ function drawStage(sc: Scene, t: number) {
   }
 }
 
-// ---------- จุดกระแทก: แฟลชรูปดาว + คลื่นกระแทก + เส้นแสง ----------
-function drawImpact(gl: Glass, t: number, sc: Scene) {
-  if (t > 0.7) return;
-  ctx.save();
-  ctx.globalCompositeOperation = "lighter";
-  const k = clamp(t / 0.32);
-  if (k < 1) {
-    const grow = easeOutCubic(k);
-    ctx.fillStyle = `rgba(255,255,255,${0.95 * (1 - k)})`;
-    ctx.beginPath();
-    sc.burst.forEach((b, i) => {
-      const L = b * grow * S;
-      const a = (i / sc.burst.length) * Math.PI * 2;
-      const px = gl.cx + Math.cos(a) * L, py = gl.cy + Math.sin(a) * L;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    });
-    ctx.closePath();
-    ctx.fill();
-  }
-  // คลื่นกระแทกวงกลม
-  const wk = clamp(t / 0.5);
-  if (wk < 1) {
-    ctx.strokeStyle = `rgba(190,220,255,${0.7 * (1 - wk)})`;
-    ctx.lineWidth = (10 - 7 * wk) * S;
-    ctx.beginPath();
-    ctx.arc(gl.cx, gl.cy, easeOutCubic(wk) * Math.hypot(W, H) * 0.5, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 // ---------- รอยร้าว (ขอบเศษกระจกชุดเดียวกับที่จะแตกกระจาย) ----------
 function visiblePts(c: Crack, front: number): Pt[] | null {
   const f = front * c.sp;
@@ -460,14 +447,10 @@ function visiblePts(c: Crack, front: number): Pt[] | null {
   return out.length >= 2 ? out : null;
 }
 
-function drawCracks(gl: Glass, t: number, alpha: number) {
+function drawCracks(gl: Glass, front: number, alpha: number, ga: number) {
   if (alpha <= 0) return;
-  const p = clamp(t / 0.5);
-  const front = (1 - Math.pow(1 - p, 3.2)) * Math.hypot(W, H) * 0.58;
-  const pulse = t > 0.5 && t < T.slam ? 1 + 0.35 * Math.sin((t - 0.5) * 38) : 1;
   ctx.save();
-  // จุดกระแทกตรงกลางจอ (หายไปหลังกระจกกระแทก)
-  const ga = 1 - clamp((t - T.slam) / 0.25);
+  // จุดกระแทกตรงกลางจอ
   if (ga > 0) {
     const glow = ctx.createRadialGradient(gl.cx, gl.cy, 0, gl.cx, gl.cy, 150 * S);
     glow.addColorStop(0, `rgba(255,255,255,${0.95 * ga})`);
@@ -487,12 +470,9 @@ function drawCracks(gl: Glass, t: number, alpha: number) {
     ctx.moveTo(v[0][0] + dx, v[0][1]);
     for (let i = 1; i < v.length; i++) ctx.lineTo(v[i][0] + dx, v[i][1]);
   };
-  // 0) เส้นขอบดำใต้รอยร้าว ให้รอยร้าวคมชัดบนทุกพื้นหลัง
-  ctx.strokeStyle = "rgba(8,5,22,.85)";
-  for (const { c, v } of vis) { path(v); ctx.lineWidth = c.w + 3.2 * S; ctx.globalAlpha = 0.85 * alpha * c.a; ctx.stroke(); }
   // 1) แสงเรืองรอบรอยร้าว
-  ctx.strokeStyle = `rgba(150,195,255,${Math.min(1, 0.22 * alpha * pulse)})`;
-  for (const { c, v } of vis) { path(v); ctx.lineWidth = c.w * 3.8; ctx.globalAlpha = c.a; ctx.stroke(); }
+  ctx.strokeStyle = `rgba(150,195,255,${0.17 * alpha})`;
+  for (const { c, v } of vis) { path(v); ctx.lineWidth = c.w * 3.6; ctx.globalAlpha = c.a; ctx.stroke(); }
   // 2) ขอบสีฟ้า/ชมพูเหลื่อมกันเล็กน้อย เหมือนแสงหักเหในกระจก
   for (const { c, v } of vis) {
     if (c.a < 1) continue;
@@ -520,27 +500,27 @@ function drawCracks(gl: Glass, t: number, alpha: number) {
 function shakeAmp(t: number) {
   let a = 0;
   if (t < 0.6) a += 10 * S * Math.exp(-t * 8);
-  if (t >= T.slam) a += 20 * S * Math.exp(-(t - T.slam) * 7);
-  if (t >= T.title) a += 11 * S * Math.exp(-(t - T.title) * 9);
-  if (t >= T.exit) a += 14 * S * Math.exp(-(t - T.exit) * 8);
+  if (t >= TL.slam) a += 20 * S * Math.exp(-(t - TL.slam) * 7);
+  if (t >= TL.title) a += 11 * S * Math.exp(-(t - TL.title) * 9);
+  if (t >= TL.exit) a += 14 * S * Math.exp(-(t - TL.exit) * 8);
   return a;
 }
 
-function frame(sc: Scene, t: number) {
+function frameCrack(sc: Scene, t: number) {
   drawStage(sc, t);
   const gl = sc.glass;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   ctx.globalAlpha = 1;
 
-  const exitFade = 1 - clamp((t - T.exit) / 0.45);
+  const exitFade = 1 - clamp((t - TL.exit) / 0.45);
 
   // มืดลงทั้งจอ + vignette ตอนกระจกร้าว
   const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.15, W / 2, H / 2, Math.hypot(W, H) * 0.6);
   vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(5,2,15,.7)");
   ctx.globalAlpha = clamp(t / 0.35) * exitFade;
   ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = 0.88 * clamp((t - T.slam) / 0.12) * exitFade;
+  ctx.globalAlpha = 0.88 * clamp((t - TL.slam) / 0.12) * exitFade;
   ctx.fillStyle = "#07040f"; ctx.fillRect(0, 0, W, H);
   ctx.globalAlpha = 1;
 
@@ -551,25 +531,25 @@ function frame(sc: Scene, t: number) {
   const shx = (Math.random() - 0.5) * amp, shy = (Math.random() - 0.5) * amp;
   for (const s of gl.shards) {
     let ox = 0, oy = 0, rot = 0, scl = 1, al = 1;
-    if (t < T.slam) continue;
-    const u = clamp((t - T.slam) / 0.25);
+    if (t < TL.slam) continue;
+    const u = clamp((t - TL.slam) / 0.25);
     const e = easeOutCubic(u);
-    ox = s.dirx * (s.bd + s.inDist * 0.16 * (1 - e));
-    oy = s.diry * (s.bd + s.inDist * 0.16 * (1 - e));
-    rot = s.br + s.inRot * 0.18 * (1 - e);
+    ox = s.dirx * s.inDist * 0.16 * (1 - e);
+    oy = s.diry * s.inDist * 0.16 * (1 - e);
+    rot = s.inRot * 0.18 * (1 - e);
     scl = 1 + 0.07 * (1 - e);
 
-    const es = t - T.exit - s.outDelay;
+    const es = t - TL.exit - s.outDelay;
     if (es > 0) {
-      ox = s.dirx * s.bd + s.vx * es; oy = s.diry * s.bd + s.vy * es + 1100 * S * es * es;
-      rot = s.br + s.vr * es; scl = 1 + 0.35 * es; al = 1 - clamp(es / 0.95);
+      ox = s.vx * es; oy = s.vy * es + 1100 * S * es * es;
+      rot = s.vr * es; scl = 1 + 0.35 * es; al = 1 - clamp(es / 0.95);
       if (al <= 0) continue;
     }
 
     ctx.save();
     ctx.translate(s.cx + ox + shx, s.cy + oy + shy);
     ctx.rotate(rot);
-    ctx.scale(scl * 0.99, scl * 0.99);
+    ctx.scale(scl * 0.994, scl * 0.994);
     ctx.globalAlpha = al;
     ctx.beginPath();
     s.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
@@ -578,20 +558,15 @@ function frame(sc: Scene, t: number) {
     ctx.clip();
     ctx.drawImage(stage, s.bx * DPR, s.by * DPR, s.bw * DPR, s.bh * DPR, s.bx - s.cx, s.by - s.cy, s.bw, s.bh);
     // เงาสะท้อนบนกระจก
-    const gg = ctx.createLinearGradient(s.bx - s.cx, s.by - s.cy, s.bx - s.cx + s.bw, s.by - s.cy + s.bh);
-    const sh = 0.06 + s.shade * 0.22 + (es > 0 ? 0.1 : 0);
-    gg.addColorStop(0, `rgba(255,255,255,${sh})`);
-    gg.addColorStop(0.55, "rgba(255,255,255,0)");
-    gg.addColorStop(1, `rgba(170,205,255,${sh * 0.6})`);
-    ctx.fillStyle = gg;
+    const sheen = 0.04 + s.shade * 0.14 + (es > 0 ? 0.12 : 0);
+    ctx.fillStyle = `rgba(210,225,255,${sheen})`;
     ctx.fillRect(s.bx - s.cx, s.by - s.cy, s.bw, s.bh);
     ctx.restore();
-    // ขอบเศษกระจกเรืองแสง
-    ctx.shadowColor = "rgba(170,210,255,.95)";
-    ctx.shadowBlur = 7 * S;
-    ctx.strokeStyle = `rgba(245,250,255,${0.85 * clamp((t - T.slam) / 0.12)})`;
-    ctx.lineWidth = 1.8 * S;
-    ctx.stroke();
+    if (es > 0) {
+      ctx.strokeStyle = `rgba(235,242,255,${0.7 * clamp(es / 0.1)})`;
+      ctx.lineWidth = 1.4 * S;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -614,20 +589,19 @@ function frame(sc: Scene, t: number) {
     ctx.restore();
   }
 
-  ctx.save();
-  ctx.translate(shx, shy);
-  drawImpact(gl, t, sc);
-  ctx.restore();
-
   // รอยร้าว: ต่อเนื่องตั้งแต่เริ่มจนถึงตอนแตกกระจาย (ตอนแตกเศษแต่ละชิ้นพาขอบของตัวเองไปเอง)
-  const crackAlpha = t < T.slam ? 1 : 1 - clamp((t - T.slam) / 0.12);
+  const crackAlpha = t < TL.slam ? 1 : t < TL.exit ? 1 - 0.45 * clamp((t - TL.slam) / 0.3) : 0;
   ctx.save();
   ctx.translate(shx, shy);
-  drawCracks(gl, t, crackAlpha);
+  {
+    const p = clamp(t / (TL.slam - 0.1));
+    const front = (1 - Math.pow(1 - p, 4)) * Math.hypot(W, H) * 0.58;
+    drawCracks(gl, front, crackAlpha, 1 - clamp((t - TL.slam) / 0.25));
+  }
   ctx.restore();
 
   // แสงสะท้อนวิ่งผ่านกระจกหลังกระแทก
-  const gk = clamp((t - T.slam) / 0.6);
+  const gk = clamp((t - TL.slam) / 0.6);
   if (gk > 0 && gk < 1) {
     const gx = -0.3 * W + (1.6 * W) * easeOutCubic(gk);
     ctx.save();
@@ -645,14 +619,146 @@ function frame(sc: Scene, t: number) {
   ctx.globalAlpha = 1;
   let fl = 0;
   if (t < 0.14) fl = Math.max(fl, 0.5 * (1 - t / 0.14));
-  const ls = t - T.slam;
+  const ls = t - TL.slam;
   if (ls >= 0 && ls < 0.45) fl = Math.max(fl, 0.9 * Math.pow(1 - ls / 0.45, 2));
-  const lt = t - T.title;
+  const lt = t - TL.title;
   if (lt >= 0 && lt < 0.25) fl = Math.max(fl, 0.4 * (1 - lt / 0.25));
   if (fl > 0) {
     ctx.fillStyle = `rgba(255,255,255,${fl})`;
     ctx.fillRect(0, 0, W, H);
   }
+}
+
+// ---------- แบบที่ 2: โชว์ตัวละครก่อน แล้วกระแทกจนแตก ----------
+function shakeAmp2(t: number) {
+  let a = 0;
+  for (const h of TL.hits!) if (t >= h) a += 16 * S * Math.exp(-(t - h) * 9);
+  if (t >= TL.title) a += 8 * S * Math.exp(-(t - TL.title) * 9);
+  if (t >= TL.exit) a += 14 * S * Math.exp(-(t - TL.exit) * 8);
+  return a;
+}
+
+function frameReveal(sc: Scene, t: number) {
+  drawStage(sc, t);
+  const gl = sc.glass;
+  const hits = TL.hits!;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+
+  const amp = shakeAmp2(t);
+  const shx = (Math.random() - 0.5) * amp, shy = (Math.random() - 0.5) * amp;
+
+  // ก่อนแตก: วาดฉากตรงๆ (ขยายนิดหน่อยกันขอบแหว่งตอนจอสั่น)
+  if (t < TL.exit) {
+    ctx.save();
+    ctx.globalAlpha = clamp(t / 0.3);
+    ctx.translate(W / 2 + shx, H / 2 + shy);
+    ctx.scale(1.015, 1.015);
+    ctx.translate(-W / 2, -H / 2);
+    ctx.drawImage(stage, 0, 0, W, H);
+    ctx.restore();
+  }
+
+  // ตอนแตก: ฉากแบ่งเป็นเศษตามรอยร้าวชุดเดียวกัน
+  for (const s of gl.shards) {
+    if (t < TL.exit) continue;
+    const es = t - TL.exit - s.outDelay;
+    let ox = 0, oy = 0, rot = 0, scl = 1, al = 1;
+    if (es > 0) {
+      ox = s.vx * es; oy = s.vy * es + 1100 * S * es * es;
+      rot = s.vr * es; scl = 1 + 0.35 * es; al = 1 - clamp(es / 0.95);
+      if (al <= 0) continue;
+    }
+    ctx.save();
+    ctx.translate(s.cx + ox + shx, s.cy + oy + shy);
+    ctx.rotate(rot);
+    ctx.scale(scl * 0.994, scl * 0.994);
+    ctx.globalAlpha = al;
+    ctx.beginPath();
+    s.pts.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.closePath();
+    ctx.save();
+    ctx.clip();
+    ctx.drawImage(stage, s.bx * DPR, s.by * DPR, s.bw * DPR, s.bh * DPR, s.bx - s.cx, s.by - s.cy, s.bw, s.bh);
+    ctx.fillStyle = `rgba(210,225,255,${0.04 + s.shade * 0.14 + (es > 0 ? 0.12 : 0)})`;
+    ctx.fillRect(s.bx - s.cx, s.by - s.cy, s.bw, s.bh);
+    ctx.restore();
+    if (es > 0) {
+      ctx.strokeStyle = `rgba(235,242,255,${0.7 * clamp(es / 0.1)})`;
+      ctx.lineWidth = 1.4 * S;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // กระแทกแต่ละครั้ง: คลื่นกระแทก + เศษกระจกชิ้นเล็กกระเด็น
+  if (t < TL.exit) {
+    ctx.save();
+    ctx.translate(shx, shy);
+    for (const h of hits) {
+      const w = clamp((t - h) / 0.4);
+      if (t < h || w >= 1) continue;
+      ctx.strokeStyle = `rgba(200,225,255,${0.65 * (1 - w)})`;
+      ctx.lineWidth = (9 - 6 * w) * S;
+      ctx.beginPath();
+      ctx.arc(gl.cx, gl.cy, easeOutCubic(w) * Math.hypot(W, H) * 0.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    let last = -1;
+    for (const h of hits) if (t >= h) last = h;
+    if (last >= 0 && t - last < 0.8) {
+      const k = clamp((t - last) / 0.8);
+      for (const c of sc.chips) {
+        const d = c.sp * S * (1 - Math.pow(1 - k, 2));
+        const x = gl.cx + Math.cos(c.a) * d, y = gl.cy + Math.sin(c.a) * d + 70 * S * k * k;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(c.rot + t * c.rs);
+        ctx.fillStyle = `rgba(225,238,255,${0.85 * (1 - k)})`;
+        const z = c.size * S;
+        ctx.beginPath(); ctx.moveTo(-z, z * 0.6); ctx.lineTo(z * 1.2, 0); ctx.lineTo(-z * 0.4, -z); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+
+    // รอยร้าว: ลามออกเป็นช่วงๆ ตามแต่ละครั้งที่กระแทก
+    const fr = [0.34, 0.66, 1.0];
+    let f = 0, ga = 0;
+    hits.forEach((h, i) => {
+      if (t < h) return;
+      const prev = i ? fr[i - 1] : 0;
+      f = prev + (fr[i] - prev) * easeOutCubic(clamp((t - h) / 0.22));
+      ga = Math.max(ga, 1 - clamp((t - h) / 0.25));
+    });
+    if (f > 0) {
+      ctx.save();
+      ctx.translate(shx, shy);
+      drawCracks(gl, f * Math.hypot(W, H) * 0.58, 1, ga);
+      ctx.restore();
+    }
+  }
+
+  // แฟลช
+  ctx.globalAlpha = 1;
+  let fl = 0;
+  for (const h of hits) {
+    const dt = t - h;
+    if (dt >= 0 && dt < 0.2) fl = Math.max(fl, 0.55 * Math.pow(1 - dt / 0.2, 2));
+  }
+  const lt = t - TL.title;
+  if (lt >= 0 && lt < 0.25) fl = Math.max(fl, 0.4 * (1 - lt / 0.25));
+  const le = t - TL.exit;
+  if (le >= 0 && le < 0.3) fl = Math.max(fl, 0.75 * Math.pow(1 - le / 0.3, 2));
+  if (fl > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${fl})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function frame(sc: Scene, t: number) {
+  if (STYLE === 2) frameReveal(sc, t); else frameCrack(sc, t);
 }
 
 // ---------- เริ่มทำงาน ----------
@@ -674,11 +780,14 @@ function parsePayload(): PlayPayload {
     title: "BATTLE START",
     subtitle: "เข้าสู่การต่อสู้",
     sound: true,
+    style: new URLSearchParams(location.search).get("style") === "reveal" ? "reveal" : "crack",
   };
 }
 
 async function run() {
   const payload = parsePayload();
+  STYLE = payload.style === "reveal" ? 2 : 1;
+  TL = STYLE === 2 ? TL2 : T;
   resize();
 
   let hostAlive = false;
@@ -700,13 +809,12 @@ async function run() {
     subtitle: payload.subtitle,
     glass: makeGlass((Math.random() * 1e9) | 0),
     motes: Array.from({ length: 46 }, () => ({ x: r(), y: r(), sp: 40 + r() * 90, r: 1 + r() * 2.4, ph: r() * 6 })),
-    burst: Array.from({ length: 28 }, (_, i) => (i % 2 === 0 ? 160 + r() * 330 : 28 + r() * 36)),
     chips: Array.from({ length: 30 }, () => ({ a: r() * Math.PI * 2, sp: 140 + r() * 420, rot: r() * 6, rs: (r() - 0.5) * 10, size: 3 + r() * 7 })),
     rays: Array.from({ length: 64 }, () => ({ a: r() * Math.PI * 2, w: 0.004 + r() * 0.014, al: 0.03 + r() * 0.1 })),
   };
 
   if (OBR.isAvailable) {
-    OBR.broadcast.sendMessage(CH_START, { n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "" }, { destination: "LOCAL" });
+    OBR.broadcast.sendMessage(CH_START, { n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "", exit: TL.exit }, { destination: "LOCAL" });
   }
   const custom = soundOk && !!payload.shatterUrl;
   let shatterEl: HTMLAudioElement | null = null;
@@ -715,16 +823,16 @@ async function run() {
     shatterEl.preload = "auto";
   }
   let shatterPlayed = false;
-  if (soundOk) audio!.play(fighters.length, custom);
+  if (soundOk) audio!.play(fighters.length, custom, TL.exit);
 
   const start = performance.now();
   const loop = () => {
     const t = (performance.now() - start) / 1000;
-    if (shatterEl && !shatterPlayed && t >= T.exit) {
+    if (shatterEl && !shatterPlayed && t >= TL.exit) {
       shatterPlayed = true;
       shatterEl.play().catch(() => {});
     }
-    if (t >= T.end) return finish(audio);
+    if (t >= TL.end) return finish(audio);
     frame(sc, t);
     requestAnimationFrame(loop);
   };

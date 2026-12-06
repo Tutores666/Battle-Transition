@@ -20,7 +20,10 @@ export interface PlayerProfile {
   img: string;
 }
 
+export type BattleStyle = "crack" | "reveal"; // crack = ร้าวก่อนแล้วเผยตัวละคร, reveal = โชว์ตัวละครก่อนแล้วกระแทกจนแตก
+
 export interface PlayPayload {
+  style?: BattleStyle;
   fighters: Fighter[];
   title: string;
   subtitle: string;

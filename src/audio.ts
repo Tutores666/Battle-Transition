@@ -96,10 +96,10 @@ export class BattleAudio {
   }
 
   // เล่นเฉพาะเสียงตอนกระจกแตกกระจายออก (ที่เวลา T.exit ของเอฟเฟกต์)
-  play(_nPanels: number, custom = false) {
+  play(_nPanels: number, custom = false, exit: number = T.exit) {
     if (!this.enabled) return;
     const t0 = this.ctx.currentTime + 0.05;
-    this.shatter(t0 + T.exit, custom);
+    this.shatter(t0 + exit, custom);
   }
 
   // เสียงกระจกแตก: เสียงกระแทกแรก + เศษกระทบกันถี่ๆ + เสียงกริ๊งหายไปช้าๆ + เศษตกพื้น
