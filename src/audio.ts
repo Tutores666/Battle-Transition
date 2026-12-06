@@ -95,46 +95,11 @@ export class BattleAudio {
     o.stop(t + attack + dur + 0.05);
   }
 
-  play(nPanels: number, custom = false) {
+  // เล่นเฉพาะเสียงตอนกระจกแตกกระจายออก (ที่เวลา T.exit ของเอฟเฟกต์)
+  play(_nPanels: number, custom = false) {
     if (!this.enabled) return;
     const t0 = this.ctx.currentTime + 0.05;
-    const at = (s: number) => t0 + s;
-
-    // 1) รอยร้าวแตก
-    [0, 0.09, 0.2, 0.34].forEach((s, i) => {
-      this.burst(at(s), 0.12, "highpass", 3500 + i * 700, 1800, 0.5, 0.002);
-      this.tone(at(s), 0.08, "triangle", 900 - i * 120, 300, 0.12, 0.002);
-    });
-    this.tone(at(0), 0.6, "sine", 70, 38, 0.7, 0.004); // ตุบแรก
-
-    // 2) เสียงไต่ขึ้นก่อนกระจกแตกเต็มจอ
-    this.burst(at(0.1), T.slam - 0.1, "bandpass", 250, 5200, 0.45, 0.4, 1.2);
-
-    // 3) กระจกชนกัน
-    this.tone(at(T.slam), 0.7, "sine", 150, 32, 1.0, 0.003);
-    this.burst(at(T.slam), 0.5, "lowpass", 3000, 120, 0.9, 0.002);
-    for (let i = 0; i < 14; i++) {
-      const f = 2200 + Math.random() * 4800;
-      this.tone(at(T.slam + Math.random() * 0.25), 0.35 + Math.random() * 0.4, "sine", f, f * 0.98, 0.07, 0.002);
-    }
-
-    // 4) ภาพตัวละครสไลด์เข้า
-    for (let i = 0; i < nPanels; i++) {
-      const s = T.panels + 0.04 + i * 0.12;
-      this.burst(at(s), 0.28, "bandpass", 700, 2600, 0.35, 0.01, 2);
-      this.tone(at(s + 0.12), 0.25, "sine", 110 + i * 14, 70, 0.3, 0.004);
-    }
-
-    // 5) ข้อความกระแทก + คอร์ด
-    this.tone(at(T.title), 0.9, "sine", 90, 34, 0.9, 0.003);
-    this.burst(at(T.title), 0.35, "lowpass", 2500, 150, 0.6, 0.002);
-    [110, 165, 220, 277.2, 330].forEach((f, i) => {
-      this.tone(at(T.title + 0.02), 1.9, "sawtooth", f, f, 0.1 - i * 0.006, 0.02, 1400);
-      this.tone(at(T.title + 0.02), 1.9, "sawtooth", f * 1.004, f * 1.004, 0.07, 0.02, 1400);
-    });
-
-    // 6) กระจกแตกกระจาย
-    this.shatter(at(T.exit), custom);
+    this.shatter(t0 + T.exit, custom);
   }
 
   // เสียงกระจกแตก: เสียงกระแทกแรก + เศษกระทบกันถี่ๆ + เสียงกริ๊งหายไปช้าๆ + เศษตกพื้น
