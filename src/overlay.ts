@@ -1,11 +1,12 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { AUDIO_FLAG, CH_START, MODAL_ID, PlayPayload, T } from "./shared";
+import { AUDIO_FLAG, CH_FX, CH_START, MODAL_ID, PlayPayload, T } from "./shared";
 
 type Timeline = { fly?: number; slam: number; panels: number; title: number; exit: number; end: number; hits?: number[] };
 // แบบที่ 2: โชว์ตัวละครให้ครบก่อน แล้วกระแทกสามครั้ง รอยร้าวค่อยๆ ลามจนแตก
 const TL2: Timeline = { slam: -10, panels: 0.15, title: 1.7, exit: 4.3, end: 5.5, hits: [2.7, 3.15, 3.6] };
 let TL: Timeline = T;
 let STYLE = 1;
+let currentPayload: PlayPayload | null = null;
 import { BattleAudio } from "./audio";
 
 type Img = CanvasImageSource & { width: number; height: number };
@@ -786,6 +787,7 @@ function parsePayload(): PlayPayload {
 
 async function run() {
   const payload = parsePayload();
+  currentPayload = payload;
   STYLE = payload.style === "reveal" ? 2 : 1;
   TL = STYLE === 2 ? TL2 : T;
   resize();
@@ -844,6 +846,9 @@ function finish(audio: BattleAudio | null) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   audio?.close();
   if (OBR.isAvailable) {
+    if (currentPayload?.tokenFx && currentPayload.tokenFx.length > 0) {
+      OBR.broadcast.sendMessage(CH_FX, currentPayload.tokenFx, { destination: "LOCAL" });
+    }
     OBR.modal.close(MODAL_ID);
   } else {
     // โหมดทดสอบ: คลิกเพื่อเล่นซ้ำ

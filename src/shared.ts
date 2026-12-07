@@ -5,9 +5,32 @@ export const META_PLAYER = `${NS}/player`;
 export const CH_START = `${NS}/start`;
 export const AUDIO_ID = `${NS}/audio-host`;
 export const AUDIO_FLAG = `${NS}/audio-host-alive`;
+export const CH_FX = `${NS}/token-fx`;
 export const MODAL_ID = `${NS}/overlay`;
 
+export type FxType = "none" | "shockwave" | "flash" | "aura" | "burst" | "beam" | "magic" | "slash" | "rays" | "heal";
+// การปรากฏตัวของ token: ป๊อป / ตกลงมา / พุ่งเข้ามาจากข้าง / หมุนเข้ามา
+export type EntranceType = "none" | "pop" | "drop" | "dash" | "spin";
+
+// ตั้งค่าเอฟเฟกต์ของ token แต่ละตัว (เล่นหลังทรานซิชันจบ)
+export interface FxSettings {
+  effect: FxType;
+  entrance?: EntranceType;
+  color: string;
+  duration: number; // วินาที
+  delay: number; // วินาที หลังทรานซิชันจบ
+  size: number; // ตัวคูณขนาด
+}
+
+export interface TokenFx extends Omit<FxSettings, "effect"> {
+  effect: FxType | "dust" | "streak"; // dust/streak ใช้ภายในเท่านั้น
+  tokenId: string;
+  dir?: number; // ใช้ภายใน (ทิศของเส้นความเร็ว)
+}
+
 export interface Fighter {
+  tokenId?: string; // token บนแมพที่จะให้เล่นเอฟเฟกต์
+  fx?: FxSettings;
   id: string;
   name: string;
   img: string; // รูป portrait หรือรูป token
@@ -24,6 +47,7 @@ export type BattleStyle = "crack" | "reveal"; // crack = ร้าวก่อ�
 
 export interface PlayPayload {
   style?: BattleStyle;
+  tokenFx?: TokenFx[];
   fighters: Fighter[];
   title: string;
   subtitle: string;
