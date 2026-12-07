@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "Battle & Cutscene",
+  "version": "0.1.0",
+  "description": "ฉากเข้าสู่การต่อสู้และ cutscene สำหรับ Owlbear Rodeo",
+  "icon": "/icon.svg",
+  "background_url": "/background.html",
+  "action": {
+    "title": "Battle Transition",
+    "icon": "/icon.svg",
+    "popover": "/index.html",
+    "width": 380,
+    "height": 560
+  }
+}
