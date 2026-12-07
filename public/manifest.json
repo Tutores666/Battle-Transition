@@ -1,16 +1,15 @@
 {
-  "name": "Fabula Ultima Sheet (unofficial)",
-  "version": "0.10.1",
   "manifest_version": 1,
-  "description": "Unofficial Fabula Ultima character sheet, Fultimator import and 3D dice rolls.",
-  "author": "Fan project",
+  "name": "Battle & Cutscene",
+  "version": "0.1.0",
+  "description": "ฉากเข้าสู่การต่อสู้และ cutscene สำหรับ Owlbear Rodeo",
   "icon": "/icon.svg",
   "background_url": "/background.html",
   "action": {
-    "title": "Fabula Ultima",
+    "title": "Battle Transition",
     "icon": "/icon.svg",
     "popover": "/index.html",
-    "height": 700,
-    "width": 440
+    "width": 380,
+    "height": 560
   }
 }
