@@ -96,6 +96,8 @@
     <select id="style">
       <option value="crack">แบบ 1: รอยร้าวก่อน แล้วกระจกแตกเผยตัวละคร</option>
       <option value="reveal">แบบ 2: โชว์ตัวละครก่อน แล้วกระแทกจนกระจกแตก</option>
+      <option value="slash">แบบ 3: ฟันตัดแดง-ดำ การ์ดเฉียง (สไตล์ Persona)</option>
+      <option value="radiant">แบบ 4: แสงทอง กรอบโค้งทอง (สไตล์ Final Fantasy)</option>
     </select>
     <label for="title">ข้อความหลัก</label>
     <input id="title" type="text" maxlength="40" />
@@ -109,13 +111,15 @@
     </div>
 
     <div id="tabFx" style="display:none">
-      <p class="sub" style="margin-top:2px">เอฟเฟกต์บน token แต่ละตัว เล่นต่อทันทีเมื่อทรานซิชันจบ ทุกคนเห็นพร้อมกัน ตัวละครในรายการต้องผูกกับ token บนแมพก่อน</p>
-      <label class="check" style="margin-top:4px"><input id="fxEnabled" type="checkbox" /> เล่นเอฟเฟกต์โทเค็นหลังทรานซิชันจบ</label>
+      <p class="sub" style="margin-top:2px">เลือก token บนแมพได้ทุกตัว (ตัวผู้เล่น ศัตรู ฯลฯ) แล้วตั้งการปรากฏตัวกับเอฟเฟกต์ให้แต่ละตัว ทุกคนเห็นพร้อมกัน</p>
+      <button id="fxAddTokens" class="primary" style="width:100%">เพิ่ม token ที่เลือกบนแมพ</button>
+      <label class="check" style="margin-top:8px"><input id="fxEnabled" type="checkbox" /> เล่นกลุ่ม “ต่อจากทรานซิชัน” อัตโนมัติเมื่อทรานซิชันจบ</label>
       <div id="fxList" class="fxlist"></div>
       <div class="row" style="margin-top:8px">
-        <button id="fxTestAll" style="flex:1">ทดลองให้ทุกคนเห็น</button>
-        <button id="fxTestMe" style="flex:1">ทดลองเฉพาะฉัน</button>
+        <button id="fxHideManual" style="flex:1">ซ่อนกลุ่มปุ่มเอง</button>
+        <button id="fxPlayManual" class="primary" style="flex:1">เล่นกลุ่มปุ่มเอง</button>
       </div>
+      <button id="fxTestMe" style="width:100%;margin-top:6px">ทดลองทุกตัวเฉพาะฉัน (token จริงจะขยับให้ทุกคนเห็นด้วย)</button>
     </div>
 
     <div class="actions">

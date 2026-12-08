@@ -3,10 +3,13 @@ import { AUDIO_FLAG, CH_FX, CH_START, MODAL_ID, PlayPayload, T } from "./shared"
 
 type Timeline = { fly?: number; slam: number; panels: number; title: number; exit: number; end: number; hits?: number[] };
 // แบบที่ 2: โชว์ตัวละครให้ครบก่อน แล้วกระแทกสามครั้ง รอยร้าวค่อยๆ ลามจนแตก
+const TL3: Timeline = { slam: -10, panels: 0.55, title: 1.6, exit: 3.9, end: 5.0 };
+const TL4: Timeline = { slam: -10, panels: 1.0, title: 2.2, exit: 4.3, end: 5.5 };
 const TL2: Timeline = { slam: -10, panels: 0.15, title: 1.7, exit: 4.3, end: 5.5, hits: [2.7, 3.15, 3.6] };
 let TL: Timeline = T;
 let STYLE = 1;
 let currentPayload: PlayPayload | null = null;
+const SOUND_KIND = (): "shatter" | "slash" | "chime" => (STYLE === 3 ? "slash" : STYLE === 4 ? "chime" : "shatter");
 import { BattleAudio } from "./audio";
 
 type Img = CanvasImageSource & { width: number; height: number };
@@ -22,10 +25,11 @@ let W = 0, H = 0, S = 1, DPR = 1;
 // ---------- ตัวช่วย ----------
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const easeInCubic = (x: number) => x * x * x;
 const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
-const easeOutBack = (x: number) => {
-  const c1 = 1.5, c3 = c1 + 1;
+const easeOutBack = (x: number, c1 = 1.5) => {
+  const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 };
 function rng(seed: number) {
@@ -239,6 +243,7 @@ interface Scene {
   glass: Glass;
   motes: { x: number; y: number; sp: number; r: number; ph: number }[];
   rays: { a: number; w: number; al: number }[];
+  halftone: HTMLCanvasElement | null;
   chips: { a: number; sp: number; rot: number; rs: number; size: number }[];
 }
 
@@ -758,8 +763,460 @@ function frameReveal(sc: Scene, t: number) {
   }
 }
 
+// ---------- แบบที่ 3: ฟันตัด (สไตล์ Persona) ----------
+function makeHalftone(): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+  const g = c.getContext("2d")!;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const step = 26 * S;
+  for (let y = 0; y < H + step; y += step) {
+    for (let x = 0; x < W + step; x += step) {
+      const k = clamp((y / H) * 0.9 + 0.1 + Math.sin(x * 0.01) * 0.05);
+      const rr = step * 0.5 * k;
+      g.fillStyle = "rgba(0,0,0,0.3)";
+      g.beginPath(); g.arc(x + ((y / step) % 2) * step * 0.5, y, rr, 0, Math.PI * 2); g.fill();
+    }
+  }
+  return c;
+}
+
+function polyPath(g: CanvasRenderingContext2D, poly: Pt[]) {
+  g.beginPath();
+  poly.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
+  g.closePath();
+}
+
+function drawSlashStage(sc: Scene, t: number) {
+  const g = sctx;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.globalAlpha = 1;
+  const sh = H * 0.28;
+  const wipe = (t0: number, dur: number) => {
+    const p = easeOutCubic(clamp((t - t0) / dur));
+    const e = -sh + (W + 2 * sh) * p;
+    return { p, poly: [[-sh * 2, 0], [e + sh / 2, 0], [e - sh / 2, H], [-sh * 2, H]] as Pt[] };
+  };
+  const wb = wipe(0.0, 0.28), wr = wipe(0.07, 0.3), wc = wipe(0.14, 0.32);
+  if (wb.p > 0) { polyPath(g, wb.poly); g.fillStyle = "#050507"; g.fill(); }
+  if (wr.p > 0) { polyPath(g, wr.poly); g.fillStyle = "#e5122d"; g.fill(); }
+  if (wc.p > 0) {
+    g.save();
+    polyPath(g, wc.poly); g.clip();
+    const bg = g.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#a30c20"); bg.addColorStop(0.6, "#5c0614"); bg.addColorStop(1, "#16030a");
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    if (sc.halftone) g.drawImage(sc.halftone, 0, 0, W, H);
+    // เส้นความเร็วเฉียง
+    sc.rays.forEach((r, i) => {
+      const L = (200 + (i % 7) * 70) * S;
+      const x = ((r.a * 300 + t * (500 + (i % 5) * 160)) % (W + 600 * S)) - 300 * S;
+      const y = (r.w * 55 * H) % H;
+      g.fillStyle = `rgba(255,255,255,${0.05 + r.al * 0.5})`;
+      g.beginPath();
+      g.moveTo(x, y); g.lineTo(x + L, y); g.lineTo(x + L - 26 * S, y + 4 * S); g.lineTo(x - 26 * S, y + 4 * S);
+      g.closePath(); g.fill();
+    });
+    g.restore();
+  }
+
+  // การ์ดตัวละครเฉียงๆ ซ้อนชั้นแดง/ขาว/ดำ
+  const n = sc.fighters.length;
+  sc.fighters.forEach((f, i) => {
+    const lt = t - (TL.panels + i * 0.09);
+    const p = clamp(lt / 0.5);
+    if (p <= 0) return;
+    const e = easeOutBack(p, 1.4);
+    const cw = Math.min((W / n) * 0.76, H * 0.5), ch = H * 0.62, sk = ch * 0.09;
+    const margin = cw / 2 + sk + 26 * S;
+    const cxm = n === 1 ? W / 2 : clamp(((i + 0.5) * W) / n, margin, W - margin);
+    const cym = H * 0.4 + (i % 2 ? 0.03 : -0.03) * H + (1 - e) * H * 1.1;
+    const tilt = (i % 2 ? -1 : 1) * 0.035;
+    const quad = (k: number): Pt[] => [
+      [(-cw / 2 + sk) * k, (-ch / 2) * k], [(cw / 2 + sk) * k, (-ch / 2) * k],
+      [(cw / 2 - sk) * k, (ch / 2) * k], [(-cw / 2 - sk) * k, (ch / 2) * k],
+    ];
+    g.save();
+    g.translate(cxm, cym);
+    g.rotate(tilt);
+    // เงาดำ / ชั้นแดง / ขอบขาว
+    g.save(); g.translate(18 * S, 16 * S); polyPath(g, quad(1.03)); g.fillStyle = "rgba(0,0,0,.6)"; g.fill(); g.restore();
+    g.save(); g.translate(-13 * S, -9 * S); polyPath(g, quad(1.05)); g.fillStyle = "#e5122d"; g.fill(); g.restore();
+    polyPath(g, quad(1.03)); g.fillStyle = "#ffffff"; g.fill();
+    // ภาพตัวละคร
+    g.save();
+    polyPath(g, quad(1));
+    g.clip();
+    const pg = g.createLinearGradient(0, -ch / 2, 0, ch / 2);
+    pg.addColorStop(0, `hsl(${f.hue} 45% 28%)`); pg.addColorStop(1, `hsl(${f.hue} 60% 10%)`);
+    g.fillStyle = pg; g.fillRect(-cw, -ch, cw * 2, ch * 2);
+    const [iw, ih] = dim(f.img);
+    const bw = cw + sk * 2;
+    const zoom = 1.04 + 0.04 * clamp((t - TL.panels) / 3);
+    const scl = Math.max(bw / iw, ch / ih) * zoom;
+    const dw = iw * scl, dh = ih * scl;
+    g.drawImage(f.img, -dw / 2, -ch / 2 + (ch - dh) * 0.1, dw, dh);
+    const shd = g.createLinearGradient(0, ch * 0.1, 0, ch / 2);
+    shd.addColorStop(0, "rgba(0,0,0,0)"); shd.addColorStop(1, "rgba(0,0,0,.85)");
+    g.fillStyle = shd; g.fillRect(-cw, ch * 0.1, cw * 2, ch);
+    const fl = clamp(1 - (lt - 0.42) / 0.25);
+    if (lt > 0.42 && fl > 0) { g.fillStyle = `rgba(255,255,255,${0.7 * fl * fl})`; g.fillRect(-cw, -ch, cw * 2, ch * 2); }
+    // แถบชื่อ
+    g.save();
+    g.transform(1, 0, -0.1, 1, 0, 0);
+    g.fillStyle = "#050507";
+    g.fillRect(-cw * 0.46, ch / 2 - 66 * S, cw * 0.92, 44 * S);
+    g.fillStyle = "#e5122d";
+    g.fillRect(-cw * 0.46, ch / 2 - 22 * S, cw * 0.92, 5 * S);
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `italic 900 ${Math.max(16, 30 * S)}px Impact, "Arial Black", "Noto Sans Thai", sans-serif`;
+    let nm = f.name;
+    while (nm.length > 2 && g.measureText(nm).width > cw * 0.85) nm = nm.slice(0, -1);
+    g.fillStyle = "#fff";
+    g.fillText(nm, 0, ch / 2 - 44 * S);
+    g.restore();
+    g.restore();
+    g.restore();
+  });
+
+  // แถบชื่อเรื่องดำเฉียงด้านล่าง
+  const lt = t - TL.title;
+  if (lt > 0) {
+    const p = clamp(lt / 0.28);
+    const band = easeOutCubic(clamp(lt / 0.3));
+    const by = H * 0.855, bh = H * 0.2;
+    g.save();
+    g.translate(W / 2, by);
+    g.save();
+    g.transform(1, 0, -0.22, 1, 0, 0);
+    g.fillStyle = "#050507";
+    g.fillRect((-W * band) / 2 - 120 * S, -bh / 2, W * band + 240 * S, bh);
+    g.fillStyle = "#e5122d";
+    g.fillRect((-W * band) / 2 - 120 * S, -bh / 2, W * band + 240 * S, 7 * S);
+    g.fillRect((-W * band) / 2 - 120 * S, bh / 2 - 7 * S, W * band + 240 * S, 7 * S);
+    g.restore();
+    g.globalAlpha = clamp(p * 4);
+    const sc2 = 1 + (1 - easeOutExpo(p)) * 2.2;
+    g.scale(sc2, sc2);
+    g.rotate(-0.025 * (1 - p));
+    g.transform(1, 0, -0.22, 1, 0, 0);
+    g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+    let fs = 128 * S;
+    const font = (v: number) => `italic 900 ${v}px Impact, "Arial Black", "Noto Sans Thai", sans-serif`;
+    g.font = font(fs);
+    const mw = g.measureText(sc.title).width;
+    if (mw > W * 0.84) { fs *= (W * 0.84) / mw; g.font = font(fs); }
+    const ty = -fs * 0.12;
+    g.fillStyle = "#e5122d"; g.fillText(sc.title, 7 * S, ty + 7 * S);
+    g.strokeStyle = "#050507"; g.lineWidth = fs * 0.08; g.strokeText(sc.title, 0, ty);
+    g.fillStyle = "#ffffff"; g.fillText(sc.title, 0, ty);
+    if (sc.subtitle) {
+      g.globalAlpha = clamp((lt - 0.2) / 0.25);
+      g.font = `italic 800 ${Math.max(14, 30 * S)}px "Noto Sans Thai", system-ui, sans-serif`;
+      g.fillStyle = "#ffd5da";
+      g.fillText(sc.subtitle, 0, fs * 0.46);
+    }
+    g.restore();
+  }
+}
+
+function shakeAmp3(t: number) {
+  let a = 0;
+  const n = 6;
+  for (let i = 0; i < n; i++) { const dt = t - (TL.panels + i * 0.09 + 0.32); if (dt >= 0) a += 4 * S * Math.exp(-dt * 14); }
+  if (t >= TL.title) a += 11 * S * Math.exp(-(t - TL.title) * 9);
+  if (t >= TL.exit) a += 13 * S * Math.exp(-(t - TL.exit) * 9);
+  return a;
+}
+
+function frameSlash(sc: Scene, t: number) {
+  drawSlashStage(sc, t);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  const amp = shakeAmp3(t);
+  const shx = (Math.random() - 0.5) * amp, shy = (Math.random() - 0.5) * amp;
+
+  if (t < TL.exit) {
+    ctx.save();
+    ctx.translate(W / 2 + shx, H / 2 + shy);
+    ctx.scale(1.02, 1.02);
+    ctx.translate(-W / 2, -H / 2);
+    ctx.drawImage(stage, 0, 0, W, H);
+    ctx.restore();
+  } else {
+    // ฉากถูกฟันเป็นแถบเฉียง แต่ละแถบเลื่อนหลุดขึ้น/ลงสลับกัน
+    const K = 9, sh = H * 0.28;
+    const bx = (k: number, y: number) => (k <= 0 ? -sh * 1.2 : k >= K ? W + sh * 1.2 : (k * W) / K + sh * (0.5 - y / H));
+    for (let i = 0; i < K; i++) {
+      const lt = t - TL.exit - Math.abs(i - (K - 1) / 2) * 0.035;
+      const p = clamp(lt / 0.5);
+      const oy = (i % 2 ? 1 : -1) * easeInCubic(p) * H * 1.2;
+      const al = 1 - clamp((p - 0.7) / 0.3);
+      if (al <= 0) continue;
+      ctx.save();
+      ctx.translate(shx, shy + oy);
+      ctx.globalAlpha = al;
+      const poly: Pt[] = [[bx(i, 0), 0], [bx(i + 1, 0), 0], [bx(i + 1, H), H], [bx(i, H), H]];
+      polyPath(ctx, poly);
+      ctx.save();
+      ctx.clip();
+      ctx.drawImage(stage, 0, 0, W, H);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,.9)";
+      ctx.lineWidth = 3 * S;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  let fl = 0;
+  if (t < 0.07) fl = 0.8 * (1 - t / 0.07);
+  const lt = t - TL.title;
+  if (lt >= 0 && lt < 0.2) fl = Math.max(fl, 0.35 * (1 - lt / 0.2));
+  const le = t - TL.exit;
+  if (le >= 0 && le < 0.25) fl = Math.max(fl, 0.7 * Math.pow(1 - le / 0.25, 2));
+  if (fl > 0) { ctx.globalAlpha = 1; ctx.fillStyle = `rgba(255,255,255,${fl})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// ---------- แบบที่ 4: แสงทอง (สไตล์ Final Fantasy) ----------
+function archPath(g: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number) {
+  const r = w / 2;
+  g.beginPath();
+  g.moveTo(cx - w / 2, cy + h / 2);
+  g.lineTo(cx - w / 2, cy - h / 2 + r);
+  g.arc(cx, cy - h / 2 + r, r, Math.PI, 0);
+  g.lineTo(cx + w / 2, cy + h / 2);
+  g.closePath();
+}
+
+function frameRadiant(sc: Scene, t: number) {
+  const g = ctx;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2, diag = Math.hypot(W, H);
+  const exitP = clamp((t - TL.exit) / 0.9);
+  const ga = 1 - clamp((t - TL.exit - 0.1) / 0.8);
+  const n = sc.fighters.length;
+  const A = (k: number) => { g.globalAlpha = clamp(ga * k); };
+
+  g.save();
+  g.translate(cx, cy);
+  const zoom = 1 + 0.4 * easeInCubic(exitP);
+  g.scale(zoom, zoom);
+  g.translate(-cx, -cy);
+
+  // 1) พื้นหลังมืดน้ำเงินม่วง ค่อยๆ ทับแมพ
+  const bg = g.createRadialGradient(cx, cy * 0.9, H * 0.1, cx, cy, diag * 0.62);
+  bg.addColorStop(0, "#2a2766"); bg.addColorStop(0.55, "#12123a"); bg.addColorStop(1, "#04051a");
+  A(0.94 * clamp(t / 0.6));
+  g.fillStyle = bg; g.fillRect(-W, -H, W * 3, H * 3);
+
+  // 2) แสงระเบิดจากกลางจอ
+  const bt = t - 0.55;
+  if (bt > 0 && bt < 0.8) {
+    const k = bt / 0.8;
+    const rr = easeOutCubic(k) * diag * 0.7;
+    const bgl = g.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, rr));
+    bgl.addColorStop(0, "rgba(255,250,225,1)"); bgl.addColorStop(0.45, "rgba(255,214,120,.7)"); bgl.addColorStop(1, "rgba(255,190,80,0)");
+    A(Math.pow(1 - k, 1.2));
+    g.fillStyle = bgl; g.fillRect(-W, -H, W * 3, H * 3);
+    // เส้นแสงเลนส์แนวนอน
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    A(0.9 * (1 - k));
+    const lw = W * 1.4 * easeOutCubic(Math.min(1, k * 2));
+    const lg = g.createLinearGradient(cx - lw / 2, 0, cx + lw / 2, 0);
+    lg.addColorStop(0, "rgba(255,230,160,0)"); lg.addColorStop(0.5, "rgba(255,248,220,1)"); lg.addColorStop(1, "rgba(255,230,160,0)");
+    g.fillStyle = lg; g.fillRect(cx - lw / 2, cy - 5 * S, lw, 10 * S);
+    g.restore();
+  }
+
+  // 3) รัศมีแสงหมุนช้าๆ และประกายลอย
+  const fade = clamp((t - 0.8) / 0.6);
+  if (fade > 0) {
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    sc.rays.forEach((r, i) => {
+      if (i > 22) return;
+      const a = r.a + t * 0.05;
+      A(0.09 * fade * (0.5 + r.al * 4));
+      g.fillStyle = "rgb(255,214,120)";
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx + Math.cos(a - r.w * 2.4) * diag, cy + Math.sin(a - r.w * 2.4) * diag);
+      g.lineTo(cx + Math.cos(a + r.w * 2.4) * diag, cy + Math.sin(a + r.w * 2.4) * diag);
+      g.closePath(); g.fill();
+    });
+    sc.motes.forEach((m) => {
+      const y = H - ((m.y * H + t * m.sp * 1.2 * S) % (H + 40));
+      A((0.35 + 0.4 * Math.sin(t * 2.4 + m.ph)) * fade);
+      g.fillStyle = "rgb(255,226,150)";
+      g.beginPath(); g.arc(m.x * W + Math.sin(t + m.ph) * 14 * S, y, m.r * 1.3 * S, 0, Math.PI * 2); g.fill();
+    });
+    g.restore();
+  }
+
+  // 4) กรอบโค้งทองพร้อมตัวละคร เสาแสงตกลงมาก่อน
+  sc.fighters.forEach((f, i) => {
+    const lt = t - (TL.panels + i * 0.14);
+    const p = clamp(lt / 0.7);
+    if (p <= 0) return;
+    const e = easeOutCubic(p);
+    const slotW = W / n;
+    const fw = Math.min(slotW * 0.8, H * 0.4), fh = fw * 1.6;
+    const fcx = (i + 0.5) * slotW, fcy = H * 0.45 + (1 - e) * fh * 0.35;
+
+    // เสาแสง
+    const pe = Math.sin(Math.PI * clamp(lt / 1.0));
+    if (pe > 0) {
+      g.save();
+      g.globalCompositeOperation = "lighter";
+      const pg = g.createLinearGradient(0, 0, 0, H * 0.85);
+      pg.addColorStop(0, "rgba(255,230,160,0)"); pg.addColorStop(0.5, `rgba(255,226,150,${0.5 * pe})`); pg.addColorStop(1, "rgba(255,200,90,0)");
+      A(1);
+      g.fillStyle = pg;
+      g.fillRect(fcx - fw * 0.55, 0, fw * 1.1, H * 0.85);
+      g.restore();
+    }
+
+    // ภาพตัวละครในกรอบโค้ง
+    A(clamp(p * 2));
+    g.save();
+    archPath(g, fcx, fcy, fw, fh);
+    g.clip();
+    const pbg = g.createLinearGradient(0, fcy - fh / 2, 0, fcy + fh / 2);
+    pbg.addColorStop(0, `hsl(${f.hue} 55% 30%)`); pbg.addColorStop(1, `hsl(${f.hue} 60% 9%)`);
+    g.fillStyle = pbg; g.fillRect(fcx - fw, fcy - fh, fw * 2, fh * 2);
+    const [iw, ih] = dim(f.img);
+    const scl = Math.max(fw / iw, fh / ih) * (1.04 + 0.03 * clamp((t - TL.panels) / 3));
+    const dw = iw * scl, dh = ih * scl;
+    g.drawImage(f.img, fcx - dw / 2, fcy - fh / 2 + (fh - dh) * 0.12, dw, dh);
+    const sweep = clamp((lt - 0.7) / 0.7);
+    if (sweep > 0 && sweep < 1) {
+      g.save();
+      g.globalCompositeOperation = "lighter";
+      const sx = fcx - fw + (fw * 2.4) * sweep;
+      const sg = g.createLinearGradient(sx - fw * 0.25, 0, sx + fw * 0.25, 0);
+      sg.addColorStop(0, "rgba(255,255,255,0)"); sg.addColorStop(0.5, "rgba(255,255,255,.4)"); sg.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = sg; g.fillRect(fcx - fw, fcy - fh / 2, fw * 2, fh);
+      g.restore();
+    }
+    const vg = g.createLinearGradient(0, fcy + fh * 0.2, 0, fcy + fh / 2);
+    vg.addColorStop(0, "rgba(4,5,26,0)"); vg.addColorStop(1, "rgba(4,5,26,.7)");
+    g.fillStyle = vg; g.fillRect(fcx - fw, fcy + fh * 0.2, fw * 2, fh);
+    g.restore();
+
+    // ขอบทอง 2 ชั้น
+    g.save();
+    g.shadowColor = "rgba(255,210,110,.9)"; g.shadowBlur = 16 * S;
+    g.strokeStyle = "#f6d98a"; g.lineWidth = 5 * S;
+    archPath(g, fcx, fcy, fw, fh); g.stroke();
+    g.shadowBlur = 0;
+    g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 1.5 * S;
+    archPath(g, fcx, fcy, fw - 18 * S, fh - 18 * S); g.stroke();
+    g.restore();
+
+    // ริบบิ้นชื่อ
+    const ry = fcy + fh / 2 + 6 * S, rw = fw * 1.04, rh = 46 * S;
+    const rg = g.createLinearGradient(0, ry, 0, ry + rh);
+    rg.addColorStop(0, "#fbeab0"); rg.addColorStop(0.5, "#e2b24a"); rg.addColorStop(1, "#a8761c");
+    g.fillStyle = rg;
+    g.beginPath();
+    g.moveTo(fcx - rw / 2, ry); g.lineTo(fcx + rw / 2, ry); g.lineTo(fcx + rw / 2 + 12 * S, ry + rh / 2); g.lineTo(fcx + rw / 2, ry + rh);
+    g.lineTo(fcx - rw / 2, ry + rh); g.lineTo(fcx - rw / 2 - 12 * S, ry + rh / 2);
+    g.closePath(); g.fill();
+    g.strokeStyle = "rgba(60,36,6,.7)"; g.lineWidth = 1.5 * S; g.stroke();
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `800 ${Math.max(14, 26 * S)}px Georgia, "Noto Sans Thai", serif`;
+    let nm = f.name;
+    while (nm.length > 2 && g.measureText(nm).width > rw * 0.88) nm = nm.slice(0, -1);
+    g.fillStyle = "#1a1235";
+    g.fillText(nm, fcx, ry + rh / 2 + 1 * S);
+  });
+
+  // 5) ข้อความหลักสีทอง พร้อมเส้นประดับ
+  const tl = t - TL.title;
+  if (tl > 0) {
+    const p = clamp(tl / 0.8);
+    const ty = H * 0.865;
+    g.save();
+    g.translate(cx, ty);
+    const s2 = 1.12 - 0.12 * easeOutCubic(p);
+    g.scale(s2, s2);
+    A(p);
+    g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+    let fs = 108 * S;
+    const font = (v: number) => `900 ${v}px Georgia, "Times New Roman", "Noto Sans Thai", serif`;
+    g.font = font(fs);
+    try { (g as any).letterSpacing = `${Math.round(lerp(34 * S, 5 * S, easeOutCubic(p)))}px`; } catch {}
+    const mw = g.measureText(sc.title).width;
+    if (mw > W * 0.78) { fs *= (W * 0.78) / mw; g.font = font(fs); }
+    const tw = g.measureText(sc.title).width;
+    const tg = g.createLinearGradient(0, -fs / 2, 0, fs / 2);
+    tg.addColorStop(0, "#fffbe0"); tg.addColorStop(0.5, "#f5c451"); tg.addColorStop(1, "#b9791a");
+    g.shadowColor = "rgba(255,200,90,.85)"; g.shadowBlur = 26 * S;
+    g.strokeStyle = "#1a1235"; g.lineWidth = fs * 0.07;
+    g.strokeText(sc.title, 0, 0);
+    g.shadowBlur = 0;
+    g.fillStyle = tg; g.fillText(sc.title, 0, 0);
+    // เส้นประดับสองข้าง
+    const lw = Math.min(W * 0.17, (W - tw) / 2 - 30 * S);
+    if (lw > 20) {
+      for (const side of [-1, 1]) {
+        const x0 = side * (tw / 2 + 24 * S);
+        const lg = g.createLinearGradient(x0, 0, x0 + side * lw, 0);
+        lg.addColorStop(0, "rgba(246,217,138,.95)"); lg.addColorStop(1, "rgba(246,217,138,0)");
+        g.fillStyle = lg; g.fillRect(Math.min(x0, x0 + side * lw), -1.5 * S, lw, 3 * S);
+        g.save(); g.translate(x0, 0); g.rotate(Math.PI / 4);
+        g.fillStyle = "#f6d98a"; g.fillRect(-6 * S, -6 * S, 12 * S, 12 * S);
+        g.restore();
+      }
+    }
+    // ประกายดาววิ่งผ่านตัวอักษร
+    const sp = clamp((tl - 0.5) / 0.9);
+    if (sp > 0 && sp < 1) {
+      const sx = -tw / 2 + tw * sp;
+      g.save();
+      g.globalCompositeOperation = "lighter";
+      A(Math.sin(Math.PI * sp));
+      g.fillStyle = "rgb(255,248,220)";
+      const L = 46 * S, th = 4 * S;
+      g.beginPath();
+      g.moveTo(sx, -L); g.lineTo(sx + th, -th); g.lineTo(sx + L, 0); g.lineTo(sx + th, th);
+      g.lineTo(sx, L); g.lineTo(sx - th, th); g.lineTo(sx - L, 0); g.lineTo(sx - th, -th);
+      g.closePath(); g.fill();
+      g.restore();
+    }
+    if (sc.subtitle) {
+      A(clamp((tl - 0.3) / 0.4));
+      g.font = `700 ${Math.max(14, 32 * S)}px "Noto Sans Thai", Georgia, serif`;
+      try { (g as any).letterSpacing = `${Math.round(9 * S)}px`; } catch {}
+      g.fillStyle = "#f6e4ae";
+      g.fillText(sc.subtitle, 0, fs * 0.66);
+    }
+    try { (g as any).letterSpacing = "0px"; } catch {}
+    g.restore();
+  }
+  g.restore();
+
+  // 6) แฟลชสีขาว/ทองตอนจบ
+  const fe = t - TL.exit;
+  g.globalAlpha = 1;
+  if (fe > 0 && fe < 1.0) {
+    const k = fe / 1.0;
+    const fl = Math.sin(Math.PI * Math.min(1, k * 1.15)) * 0.95;
+    g.fillStyle = `rgba(255,246,214,${fl})`;
+    g.fillRect(0, 0, W, H);
+  }
+}
+
 function frame(sc: Scene, t: number) {
-  if (STYLE === 2) frameReveal(sc, t); else frameCrack(sc, t);
+  if (STYLE === 2) frameReveal(sc, t);
+  else if (STYLE === 3) frameSlash(sc, t);
+  else if (STYLE === 4) frameRadiant(sc, t);
+  else frameCrack(sc, t);
 }
 
 // ---------- เริ่มทำงาน ----------
@@ -781,15 +1238,15 @@ function parsePayload(): PlayPayload {
     title: "BATTLE START",
     subtitle: "เข้าสู่การต่อสู้",
     sound: true,
-    style: new URLSearchParams(location.search).get("style") === "reveal" ? "reveal" : "crack",
+    style: ((new URLSearchParams(location.search).get("style") as string) || "crack") as PlayPayload["style"],
   };
 }
 
 async function run() {
   const payload = parsePayload();
   currentPayload = payload;
-  STYLE = payload.style === "reveal" ? 2 : 1;
-  TL = STYLE === 2 ? TL2 : T;
+  STYLE = payload.style === "reveal" ? 2 : payload.style === "slash" ? 3 : payload.style === "radiant" ? 4 : 1;
+  TL = STYLE === 2 ? TL2 : STYLE === 3 ? TL3 : STYLE === 4 ? TL4 : T;
   resize();
 
   let hostAlive = false;
@@ -811,12 +1268,13 @@ async function run() {
     subtitle: payload.subtitle,
     glass: makeGlass((Math.random() * 1e9) | 0),
     motes: Array.from({ length: 46 }, () => ({ x: r(), y: r(), sp: 40 + r() * 90, r: 1 + r() * 2.4, ph: r() * 6 })),
+    halftone: STYLE === 3 ? makeHalftone() : null,
     chips: Array.from({ length: 30 }, () => ({ a: r() * Math.PI * 2, sp: 140 + r() * 420, rot: r() * 6, rs: (r() - 0.5) * 10, size: 3 + r() * 7 })),
     rays: Array.from({ length: 64 }, () => ({ a: r() * Math.PI * 2, w: 0.004 + r() * 0.014, al: 0.03 + r() * 0.1 })),
   };
 
   if (OBR.isAvailable) {
-    OBR.broadcast.sendMessage(CH_START, { n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "", exit: TL.exit }, { destination: "LOCAL" });
+    OBR.broadcast.sendMessage(CH_START, { n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "", exit: TL.exit, kind: SOUND_KIND() }, { destination: "LOCAL" });
   }
   const custom = soundOk && !!payload.shatterUrl;
   let shatterEl: HTMLAudioElement | null = null;
@@ -825,7 +1283,7 @@ async function run() {
     shatterEl.preload = "auto";
   }
   let shatterPlayed = false;
-  if (soundOk) audio!.play(fighters.length, custom, TL.exit);
+  if (soundOk) audio!.play(fighters.length, custom, TL.exit, SOUND_KIND());
 
   const start = performance.now();
   const loop = () => {

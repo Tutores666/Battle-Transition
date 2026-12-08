@@ -29,13 +29,13 @@ OBR.onReady(() => {
   // หน้าเอฟเฟกต์ส่งสัญญาณมาตอนเริ่มเล่นจริง เสียงจะได้ตรงกับภาพ
   OBR.broadcast.onMessage(CH_START, async (event: any) => {
     if (!unlocked) return;
-    const d = event.data as { n: number; sound: boolean; shatterUrl: string; exit?: number };
+    const d = event.data as { n: number; sound: boolean; shatterUrl: string; exit?: number; kind?: "shatter" | "slash" | "chime" };
     const exit = d.exit ?? T.exit;
     if (!d.sound) return;
     const a = new BattleAudio();
     if (!(await a.unlock())) return;
     const custom = !!d.shatterUrl;
-    a.play(d.n, custom, exit);
+    a.play(d.n, custom, exit, d.kind || "shatter");
     if (custom) {
       const el = new Audio(d.shatterUrl);
       el.preload = "auto";

@@ -96,10 +96,34 @@ export class BattleAudio {
   }
 
   // เล่นเฉพาะเสียงตอนกระจกแตกกระจายออก (ที่เวลา T.exit ของเอฟเฟกต์)
-  play(_nPanels: number, custom = false, exit: number = T.exit) {
+  play(_nPanels: number, custom = false, exit: number = T.exit, kind: "shatter" | "slash" | "chime" = "shatter") {
     if (!this.enabled) return;
     const t0 = this.ctx.currentTime + 0.05;
-    this.shatter(t0 + exit, custom);
+    if (kind === "slash") this.slashHit(t0 + exit, custom);
+    else if (kind === "chime") this.chime(t0 + exit, custom);
+    else this.shatter(t0 + exit, custom);
+  }
+
+  // เสียงฟันตัดตอนฉากแตกเป็นแถบ: ฉึก + ลมหวิว
+  slashHit(te: number, custom = false) {
+    this.tone(te, 0.6, "sine", 110, 35, 0.9, 0.003);
+    if (custom) return;
+    this.burst(te, 0.16, "highpass", 3500, 9000, 1.0, 0.001, 1, true);
+    this.burst(te + 0.04, 0.28, "bandpass", 6200, 2500, 0.6, 0.001, 1.1, true);
+    this.burst(te - 0.02, 0.35, "bandpass", 700, 5200, 0.45, 0.25, 1.3);
+    for (let i = 0; i < 6; i++) this.burst(te + 0.05 + i * 0.06, 0.1, "highpass", 5000, 3000, 0.22 * (1 - i / 7), 0.001, 1, true);
+  }
+
+  // เสียงระฆังใสๆ ตอนแสงทองจางหาย
+  chime(te: number, custom = false) {
+    this.tone(te, 0.9, "sine", 90, 55, 0.5, 0.01);
+    if (custom) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      const t = te + i * 0.09;
+      this.tone(t, 1.6, "sine", f, f, 0.16, 0.004, 0, true);
+      this.tone(t, 0.7, "sine", f * 2.76, f * 2.76, 0.05, 0.002, 0, true);
+    });
+    this.burst(te, 0.9, "bandpass", 1500, 7000, 0.3, 0.2, 0.9, true);
   }
 
   // เสียงกระจกแตก: เสียงกระแทกแรก + เศษกระทบกันถี่ๆ + เสียงกริ๊งหายไปช้าๆ + เศษตกพื้น

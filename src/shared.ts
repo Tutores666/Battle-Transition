@@ -9,8 +9,27 @@ export const CH_FX = `${NS}/token-fx`;
 export const MODAL_ID = `${NS}/overlay`;
 
 export type FxType = "none" | "shockwave" | "flash" | "aura" | "burst" | "beam" | "magic" | "slash" | "rays" | "heal";
-// การปรากฏตัวของ token: ป๊อป / ตกลงมา / พุ่งเข้ามาจากข้าง / หมุนเข้ามา
-export type EntranceType = "none" | "pop" | "drop" | "dash" | "spin";
+// การปรากฏตัวของ token: ป๊อป / ตกลงมา / พุ่งเข้ามาจากข้าง / หมุนเข้ามา / ผุดขึ้นจากพื้น / วาร์ป
+export type EntranceType = "none" | "pop" | "drop" | "slide" | "spin" | "rise" | "warp";
+
+// ข้อมูลของ token ที่ใช้วาดเอฟเฟกต์ (ส่งไปกับข้อความ เพราะ token ที่ GM ซ่อนอยู่ผู้เล่นจะอ่านไม่ได้)
+export interface TokenSnap {
+  image: { width: number; height: number; mime: string; url: string };
+  grid: { dpi: number; offset: { x: number; y: number } };
+  position: { x: number; y: number };
+  scale: { x: number; y: number };
+  rotation: number;
+  layer: string;
+}
+
+// token ที่ตั้งเอฟเฟกต์ไว้ (เลือกจากแมพได้ทุกตัว ไม่ต้องอยู่ในรายชื่อทรานซิชัน)
+export interface TokenEntry {
+  tokenId: string;
+  name: string;
+  img: string;
+  trigger: "transition" | "manual"; // เล่นหลังทรานซิชัน หรือเล่นด้วยปุ่มเอง (เช่นเปิดตัวศัตรู)
+  fx: FxSettings;
+}
 
 // ตั้งค่าเอฟเฟกต์ของ token แต่ละตัว (เล่นหลังทรานซิชันจบ)
 export interface FxSettings {
@@ -26,11 +45,10 @@ export interface TokenFx extends Omit<FxSettings, "effect"> {
   effect: FxType | "dust" | "streak"; // dust/streak ใช้ภายในเท่านั้น
   tokenId: string;
   dir?: number; // ใช้ภายใน (ทิศของเส้นความเร็ว)
+  snap?: TokenSnap;
 }
 
 export interface Fighter {
-  tokenId?: string; // token บนแมพที่จะให้เล่นเอฟเฟกต์
-  fx?: FxSettings;
   id: string;
   name: string;
   img: string; // รูป portrait หรือรูป token
@@ -43,7 +61,7 @@ export interface PlayerProfile {
   img: string;
 }
 
-export type BattleStyle = "crack" | "reveal"; // crack = ร้าวก่อนแล้วเผยตัวละคร, reveal = โชว์ตัวละครก่อนแล้วกระแทกจนแตก
+export type BattleStyle = "crack" | "reveal" | "slash" | "radiant"; // crack = ร้าวก่อนแล้วเผยตัวละคร, reveal = โชว์ตัวละครก่อนแล้วกระแทกจนแตก, slash = ฟันตัดสไตล์ Persona, radiant = แสงทองสไตล์ Final Fantasy
 
 export interface PlayPayload {
   style?: BattleStyle;

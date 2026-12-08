@@ -1,12 +1,14 @@
-import OBR, { buildShape } from "@owlbear-rodeo/sdk";
-import { EntranceType, TokenFx } from "./shared";
+import OBR, { buildImage, buildShape } from "@owlbear-rodeo/sdk";
+import { EntranceType, TokenFx, TokenSnap } from "./shared";
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
-const easeOutBack = (x: number) => {
-  const c1 = 1.70158, c3 = c1 + 1;
+const easeIn = (x: number) => x * x * x;
+const easeOutBack = (x: number, c1 = 1.70158) => {
+  const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 };
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 // ---------------------------------------------------------------
 //  เอฟเฟกต์รอบ token (ภาพชั่วคราวในเครื่องของแต่ละคน ไม่แตะข้อมูลแมพ)
@@ -139,127 +141,204 @@ function partsFor(fx: TokenFx, c: { x: number; y: number }, size: number): PartD
 }
 
 // ---------------------------------------------------------------
-//  การปรากฏตัวของ token จริงบนแมพ (GM เป็นคนขยับ ทุกคนเห็นผ่านการซิงก์)
+//  การปรากฏตัวของ token: ใช้ภาพสำเนาในเครื่องแต่ละคนเคลื่อนไหวเอง (ลื่น ไม่ซิงก์ทีละเฟรม)
+//  ส่วน token จริง GM ซ่อนไว้ตอนเริ่ม แล้วเปิดให้เห็นครั้งเดียวตอนจบ
 // ---------------------------------------------------------------
-interface Orig { position: { x: number; y: number }; scale: { x: number; y: number }; rotation: number; }
-const hidden = new Map<string, Orig>();
-const ENT_DUR: Record<string, number> = { pop: 0.6, drop: 0.95, dash: 0.55, spin: 0.8 };
+interface Geom { c: { x: number; y: number }; size: number; w: number; h: number; kx: number; off: { x: number; y: number }; img: TokenSnap["image"]; dpi: number; gridDpi: number; scale: number; }
 
-function pose(kind: EntranceType, u: number, o: Orig, size: number, idx: number) {
-  const out = { x: o.position.x, y: o.position.y, sx: o.scale.x, sy: o.scale.y, rot: o.rotation };
-  if (kind === "pop") {
-    const s = Math.max(0.001, easeOutBack(u));
-    out.sx *= s; out.sy *= s;
-  } else if (kind === "drop") {
-    const H = size * 4;
-    if (u < 0.6) out.y = o.position.y - (1 - Math.pow(u / 0.6, 2)) * H;
-    else if (u < 0.8) out.y = o.position.y - Math.sin((Math.PI * (u - 0.6)) / 0.2) * size * 0.12;
-  } else if (kind === "dash") {
-    const from = idx % 2 === 0 ? -1 : 1;
-    out.x = o.position.x + from * size * 5 * (1 - easeOut(u));
-  } else if (kind === "spin") {
-    const s = Math.max(0.001, easeOut(u));
-    out.sx *= s; out.sy *= s;
-    out.rot = o.rotation - (1 - easeOut(u)) * 540;
+function geomOf(snap: TokenSnap, dpi: number): Geom {
+  const img = snap.image;
+  const gridDpi = snap.grid?.dpi || img.width;
+  const kx = (dpi / gridDpi) * snap.scale.x;
+  const off = snap.grid?.offset ?? { x: img.width / 2, y: img.height / 2 };
+  return {
+    c: { x: snap.position.x + (img.width / 2 - off.x) * kx, y: snap.position.y + (img.height / 2 - off.y) * (dpi / gridDpi) * snap.scale.y },
+    size: img.width * kx, w: img.width * kx, h: img.height * (dpi / gridDpi) * snap.scale.y,
+    kx, off, img, dpi, gridDpi, scale: snap.scale.x,
+  };
+}
+
+interface Pose { cx: number; cy: number; sx: number; sy: number; rot: number; } // sx, sy = ตัวคูณจากขนาดเดิม
+
+const ENT_DUR: Record<string, number> = { pop: 0.7, drop: 1.1, slide: 0.75, spin: 0.9, rise: 1.1, warp: 0.9 };
+
+function poseFor(kind: EntranceType, u: number, g: Geom, idx: number, rot0: number): Pose {
+  const P: Pose = { cx: g.c.x, cy: g.c.y, sx: 1, sy: 1, rot: rot0 };
+  const size = g.size;
+  switch (kind) {
+    case "pop": { // เด้งขยายแบบยางยืด
+      const s = Math.max(0.001, easeOutBack(clamp(u / 0.85), 2.4));
+      P.sx = P.sy = s;
+      P.rot = rot0 + Math.sin(u * 16) * (1 - u) * 9;
+      break;
+    }
+    case "drop": { // ตกลงมา ยืดตัวตอนตก ยุบตอนกระแทก เด้งสองครั้ง
+      const H0 = size * 5;
+      if (u < 0.5) {
+        const f = u / 0.5;
+        P.cy = g.c.y - H0 * (1 - f * f);
+        P.sy = 1 + 0.14 * f; P.sx = 1 - 0.08 * f;
+      } else {
+        let lift = 0;
+        if (u < 0.74) lift = Math.sin((Math.PI * (u - 0.5)) / 0.24) * size * 0.22;
+        else if (u < 0.88) lift = Math.sin((Math.PI * (u - 0.74)) / 0.14) * size * 0.07;
+        P.cy = g.c.y - lift;
+        const sq = Math.max(0, 1 - (u - 0.5) / 0.12);
+        const sq2 = u > 0.74 && u < 0.8 ? 1 - (u - 0.74) / 0.06 : 0;
+        const q = Math.max(sq, sq2 * 0.4);
+        P.sy = 1 - 0.24 * q; P.sx = 1 + 0.2 * q;
+        // เอียงฐานให้ชิดพื้นขณะยุบ
+        P.cy += (g.h * (1 - P.sy)) / 2;
+      }
+      break;
+    }
+    case "slide": { // พุ่งเข้ามาจากข้าง เบรกแล้วไถลเกินนิดหน่อย
+      const from = idx % 2 === 0 ? -1 : 1;
+      const e = easeOutBack(clamp(u / 0.9), 1.1);
+      P.cx = g.c.x + from * size * 6 * (1 - e);
+      P.rot = rot0 - from * 14 * Math.pow(1 - u, 2);
+      P.sx = 1 + 0.3 * Math.pow(1 - u, 3);
+      P.sy = 1 - 0.1 * Math.pow(1 - u, 3);
+      break;
+    }
+    case "spin": { // หมุนสองรอบพร้อมกระโดดเป็นวงโค้ง
+      const e = easeOut(u);
+      P.rot = rot0 - 720 * (1 - e);
+      P.cy = g.c.y - Math.sin(Math.PI * u) * size * 0.55;
+      const s = Math.max(0.001, easeOutBack(clamp(u / 0.8), 1.3));
+      P.sx = P.sy = s;
+      break;
+    }
+    case "rise": { // ผุดขึ้นจากพื้น ฐานล่างตรึงไว้
+      const e = clamp(u / 0.85);
+      P.sy = Math.max(0.01, easeOutBack(e, 1.6));
+      P.sx = 0.55 + 0.45 * easeOut(e);
+      P.cy = g.c.y + (g.h * (1 - P.sy)) / 2;
+      break;
+    }
+    case "warp": { // แฟลชแล้ววาร์ปเข้ามา ยืดแนวตั้งแล้วหดกลับ
+      if (u < 0.3) { P.sx = P.sy = 0.001; break; }
+      const e = easeOut((u - 0.3) / 0.7);
+      P.sx = 0.15 + 0.85 * e; P.sy = 1.9 - 0.9 * e;
+      P.cy = g.c.y + (g.h * (1 - P.sy)) / 2;
+      break;
+    }
   }
-  return out;
+  return P;
+}
+
+// ตำแหน่งของ item ภาพ จากจุดกึ่งกลางและท่าทาง
+function imgPos(g: Geom, P: Pose) {
+  const ox = (g.img.width / 2 - g.off.x) * (g.dpi / g.gridDpi) * g.scale * P.sx;
+  const oy = (g.img.height / 2 - g.off.y) * (g.dpi / g.gridDpi) * g.scale * P.sy;
+  const th = (P.rot * Math.PI) / 180;
+  return { x: P.cx - (ox * Math.cos(th) - oy * Math.sin(th)), y: P.cy - (ox * Math.sin(th) + oy * Math.cos(th)) };
 }
 
 async function isGM() {
   try { return (await OBR.player.getRole()) === "GM"; } catch { return false; }
 }
 
-// เรียกตอนทรานซิชันเริ่ม: ซ่อน token ที่จะมีการปรากฏตัวไว้ก่อน (เฉพาะ GM) เพื่อให้ไปโผล่หลังกระจกแตก
-export async function prepareEntrances(list?: TokenFx[]) {
+// ซ่อน/แสดง token จริง (เฉพาะ GM)
+export async function setTokensVisible(ids: string[], visible: boolean) {
   try {
-    const ents = (list || []).filter((f) => f.entrance && f.entrance !== "none");
-    if (ents.length === 0 || !(await isGM()) || !(await OBR.scene.isReady())) return;
-    const ids = ents.map((f) => f.tokenId);
-    const items: any[] = await OBR.scene.items.getItems(ids);
-    for (const it of items) {
-      if (!hidden.has(it.id)) hidden.set(it.id, { position: { ...it.position }, scale: { ...it.scale }, rotation: it.rotation || 0 });
-    }
-    await OBR.scene.items.updateItems(ids, (its: any[]) => { for (const it of its) it.visible = false; });
-    // กันค้าง: ถ้าเอฟเฟกต์ไม่ถูกเล่นภายใน 20 วินาที ให้คืนค่าเดิม
-    window.setTimeout(() => restoreHidden(), 20000);
+    if (ids.length === 0 || !(await OBR.scene.isReady())) return;
+    await OBR.scene.items.updateItems(ids, (its: any[]) => { for (const it of its) it.visible = visible; });
   } catch {}
 }
 
-async function restoreHidden() {
+// ถ่ายข้อมูล token ไว้ใช้วาดเอฟเฟกต์ (GM อ่านได้แม้ token ถูกซ่อน)
+export async function snapshotTokens(ids: string[]): Promise<Map<string, TokenSnap>> {
+  const out = new Map<string, TokenSnap>();
   try {
-    if (hidden.size === 0) return;
-    const ids = [...hidden.keys()];
-    const snap = new Map(hidden);
-    hidden.clear();
-    await OBR.scene.items.updateItems(ids, (its: any[]) => {
-      for (const it of its) {
-        const o = snap.get(it.id);
-        it.visible = true;
-        if (o) { it.position = o.position; it.scale = o.scale; it.rotation = o.rotation; }
-      }
-    });
+    const items: any[] = await OBR.scene.items.getItems(ids);
+    for (const it of items) {
+      if (!it.image) continue;
+      out.set(it.id, {
+        image: { width: it.image.width, height: it.image.height, mime: it.image.mime, url: it.image.url },
+        grid: { dpi: it.grid?.dpi || it.image.width, offset: { ...(it.grid?.offset ?? { x: it.image.width / 2, y: it.image.height / 2 }) } },
+        position: { ...it.position }, scale: { ...it.scale }, rotation: it.rotation || 0, layer: it.layer || "CHARACTER",
+      });
+    }
+  } catch {}
+  return out;
+}
+
+const hiddenByUs = new Set<string>();
+
+// เรียกตอนทรานซิชันเริ่ม: ซ่อน token ที่จะปรากฏตัว (เฉพาะ GM) ให้ไปโผล่หลังกระจกแตก
+export async function prepareEntrances(list?: TokenFx[]) {
+  try {
+    const ents = (list || []).filter((f) => f.entrance && f.entrance !== "none");
+    if (ents.length === 0 || !(await isGM())) return;
+    const ids = ents.map((f) => f.tokenId);
+    ids.forEach((i) => hiddenByUs.add(i));
+    await setTokensVisible(ids, false);
+    // กันค้าง: ถ้าเอฟเฟกต์ไม่ถูกเล่นภายใน 25 วินาที ให้ token กลับมาเห็นเอง
+    window.setTimeout(async () => {
+      const left = ids.filter((i) => hiddenByUs.has(i));
+      left.forEach((i) => hiddenByUs.delete(i));
+      await setTokensVisible(left, true);
+    }, 25000);
   } catch {}
 }
 
 // ---------------------------------------------------------------
 interface FxJob {
-  type: "fx";
-  fx: TokenFx;
-  parts: PartDef[];
-  ids: string[];
-  start: number; dur: number;
-  created: boolean; done: boolean;
+  type: "fx"; fx: TokenFx; parts: PartDef[]; ids: string[];
+  start: number; dur: number; created: boolean; done: boolean;
 }
 interface EntJob {
-  type: "ent";
-  tokenId: string; kind: EntranceType; orig: Orig; size: number; idx: number;
-  start: number; dur: number;
-  started: boolean; done: boolean;
+  type: "ent"; fx: TokenFx; snap: TokenSnap; geom: Geom; kind: EntranceType; idx: number;
+  start: number; dur: number; imgId: string; created: boolean; hid: boolean; revealed: boolean; endAt: number; done: boolean;
 }
+type Job = FxJob | EntJob;
+type Up = { t: "shape"; u: Upd; kind: "circle" | "rect" } | { t: "img"; pos: { x: number; y: number }; sx: number; sy: number; rot: number };
 
 export async function runTokenFx(list: TokenFx[]) {
   try {
     const todo = (list || []).filter((f) => (f.effect && f.effect !== "none") || (f.entrance && f.entrance !== "none"));
-    if (todo.length === 0) return;
-    if (!(await OBR.scene.isReady())) return;
+    if (todo.length === 0 || !(await OBR.scene.isReady())) return;
     const gm = await isGM();
-    const items: any[] = await OBR.scene.items.getItems(todo.map((f) => f.tokenId));
     const dpi: number = await OBR.scene.grid.getDpi();
-    const t0 = performance.now();
-    const jobs: (FxJob | EntJob)[] = [];
+    // ถ้าไม่มีข้อมูลที่ส่งมา ลองอ่านจากแมพ
+    const missing = todo.filter((f) => !f.snap).map((f) => f.tokenId);
+    const fallback = missing.length ? await snapshotTokens(missing) : new Map<string, TokenSnap>();
 
-    const addFx = (fx: TokenFx, c: { x: number; y: number }, size: number, delayMs: number) => {
-      const parts = partsFor(fx, c, size);
-      if (parts.length === 0) return;
-      jobs.push({ type: "fx", fx, parts, ids: [], start: t0 + delayMs, dur: Math.max(300, (fx.duration || 1.2) * 1000), created: false, done: false });
+    const t0 = performance.now();
+    const jobs: Job[] = [];
+    const addFx = (fx: TokenFx, g: Geom, delayMs: number) => {
+      const parts = partsFor(fx, g.c, g.size);
+      if (parts.length) jobs.push({ type: "fx", fx, parts, ids: [], start: t0 + delayMs, dur: Math.max(300, (fx.duration || 1.2) * 1000), created: false, done: false });
     };
 
     todo.forEach((fx, idx) => {
-      const item = items.find((i) => i.id === fx.tokenId);
-      if (!item) return;
-      const img = item.image, g = item.grid;
-      const gridDpi = g?.dpi || img?.width || dpi;
-      const scale = item.scale?.x ?? 1;
-      const k = (dpi / gridDpi) * scale;
-      const size = (img?.width ?? gridDpi) * k;
-      const off = g?.offset ?? { x: (img?.width || 0) / 2, y: (img?.height || 0) / 2 };
-      const orig: Orig = hidden.get(item.id) || { position: { ...item.position }, scale: { ...item.scale }, rotation: item.rotation || 0 };
-      const k0 = (dpi / gridDpi) * orig.scale.x;
-      const c = {
-        x: orig.position.x + ((img?.width || 0) / 2 - off.x) * k0,
-        y: orig.position.y + ((img?.height || 0) / 2 - off.y) * k0,
-      };
+      const snap = fx.snap || fallback.get(fx.tokenId);
+      if (!snap) return;
+      const g = geomOf(snap, dpi);
       const delay = Math.max(0, fx.delay || 0) * 1000;
+      const base = { ...fx };
 
-      // 1) การปรากฏตัวของ token (เฉพาะ GM)
       if (fx.entrance && fx.entrance !== "none") {
-        const dur = (ENT_DUR[fx.entrance] || 0.7) * 1000;
-        if (gm) jobs.push({ type: "ent", tokenId: fx.tokenId, kind: fx.entrance, orig, size, idx, start: t0 + delay, dur, started: false, done: false });
-        if (fx.entrance === "drop") addFx({ ...fx, effect: "dust", duration: 0.8 }, c, size, delay + dur * 0.6);
-        if (fx.entrance === "dash") addFx({ ...fx, effect: "streak", duration: 0.5, dir: idx % 2 === 0 ? -1 : 1 }, c, size, delay);
+        const dur = (ENT_DUR[fx.entrance] || 0.8) * 1000;
+        jobs.push({ type: "ent", fx, snap, geom: g, kind: fx.entrance, idx, start: t0 + delay, dur, imgId: "", created: false, hid: false, revealed: false, endAt: 0, done: false });
+        // เอฟเฟกต์ประกอบการปรากฏตัวแต่ละแบบ
+        switch (fx.entrance) {
+          case "pop": addFx({ ...base, effect: "shockwave", duration: 0.7, size: 0.8 }, g, delay + dur * 0.15); break;
+          case "drop":
+            addFx({ ...base, effect: "dust", duration: 0.8 }, g, delay + dur * 0.5);
+            addFx({ ...base, effect: "shockwave", duration: 0.7, size: 0.9 }, g, delay + dur * 0.5);
+            break;
+          case "slide": addFx({ ...base, effect: "streak", duration: 0.5, dir: idx % 2 === 0 ? -1 : 1 }, g, delay); break;
+          case "rise": addFx({ ...base, effect: "magic", duration: 1.5, size: 1.0 }, g, delay); break;
+          case "warp":
+            addFx({ ...base, effect: "flash", duration: 0.5, size: 1.5 }, g, delay + dur * 0.28);
+            addFx({ ...base, effect: "shockwave", duration: 0.7, size: 1.0 }, g, delay + dur * 0.3);
+            break;
+          case "spin": addFx({ ...base, effect: "aura", duration: 0.9, size: 1.0 }, g, delay); break;
+        }
       }
-      // 2) เอฟเฟกต์รอบ token เริ่มพร้อมกัน
-      if (fx.effect && fx.effect !== "none") addFx(fx, c, size, delay);
+      if (fx.effect && fx.effect !== "none") addFx(fx, g, delay);
     });
     if (jobs.length === 0) return;
 
@@ -269,7 +348,11 @@ export async function runTokenFx(list: TokenFx[]) {
       busy = true;
       try {
         const now = performance.now();
-        const poses = new Map<string, ReturnType<typeof pose> & { final?: boolean }>();
+        const toAdd: any[] = [];
+        const toDel: string[] = [];
+        const ups = new Map<string, Up>();
+        const hideIds: string[] = [];
+        const showIds: string[] = [];
 
         for (const job of jobs) {
           if (job.done) continue;
@@ -277,14 +360,28 @@ export async function runTokenFx(list: TokenFx[]) {
           if (u < 0) continue;
 
           if (job.type === "ent") {
-            if (u >= 1) {
-              poses.set(job.tokenId, { ...pose(job.kind, 1, job.orig, job.size, job.idx), final: true });
-              job.done = true;
-              hidden.delete(job.tokenId);
-            } else {
-              poses.set(job.tokenId, pose(job.kind, u, job.orig, job.size, job.idx));
+            if (!job.created) {
+              const P0 = poseFor(job.kind, 0, job.geom, job.idx, job.snap.rotation);
+              const img = buildImage(job.snap.image, job.snap.grid)
+                .position(imgPos(job.geom, P0))
+                .scale({ x: job.snap.scale.x * P0.sx, y: job.snap.scale.y * P0.sy })
+                .rotation(P0.rot)
+                .layer(job.snap.layer).locked(true).disableHit(true)
+                .build();
+              job.imgId = img.id;
+              toAdd.push(img);
+              job.created = true;
+              if (gm && !job.hid) { hideIds.push(job.fx.tokenId); job.hid = true; }
             }
-            job.started = true;
+            const uu = clamp(u);
+            const P = poseFor(job.kind, uu, job.geom, job.idx, job.snap.rotation);
+            ups.set(job.imgId, { t: "img", pos: imgPos(job.geom, P), sx: job.snap.scale.x * P.sx, sy: job.snap.scale.y * P.sy, rot: P.rot });
+            if (u >= 1 && !job.revealed) {
+              job.revealed = true;
+              job.endAt = now + 160;
+              if (gm) { showIds.push(job.fx.tokenId); hiddenByUs.delete(job.fx.tokenId); }
+            }
+            if (job.revealed && now >= job.endAt) { toDel.push(job.imgId); job.done = true; }
             continue;
           }
 
@@ -303,62 +400,61 @@ export async function runTokenFx(list: TokenFx[]) {
               return b.build();
             });
             job.ids = shapes.map((s: any) => s.id);
-            await OBR.scene.local.addItems(shapes);
+            toAdd.push(...shapes);
             job.created = true;
           }
-          if (u >= 1) {
-            await OBR.scene.local.deleteItems(job.ids);
-            job.done = true;
-            continue;
-          }
-          const ups = job.parts.map((p) => p.update(u));
-          await OBR.scene.local.updateItems(job.ids, (its: any[]) => {
-            for (const it of its) {
-              const idx = job.ids.indexOf(it.id);
-              if (idx < 0) continue;
-              const up = ups[idx], kind = job.parts[idx].kind;
-              const w = Math.max(1, up.w), h = Math.max(1, up.h);
-              it.width = w; it.height = h;
-              if (kind === "circle") {
-                it.position = { x: up.x, y: up.y };
-              } else {
-                // หมุนรอบจุดกึ่งกลาง: คำนวณมุมซ้ายบนใหม่
-                const th = ((up.rot || 0) * Math.PI) / 180;
-                it.position = {
-                  x: up.x - ((w / 2) * Math.cos(th) - (h / 2) * Math.sin(th)),
-                  y: up.y - ((w / 2) * Math.sin(th) + (h / 2) * Math.cos(th)),
-                };
-              }
-              it.rotation = up.rot || 0;
-              it.style.fillOpacity = clamp(up.fo);
-              it.style.strokeOpacity = clamp(up.so);
-              it.style.strokeWidth = up.sw;
-            }
-          });
+          if (u >= 1) { toDel.push(...job.ids); job.done = true; continue; }
+          job.parts.forEach((p, i) => ups.set(job.ids[i], { t: "shape", u: p.update(u), kind: p.kind }));
         }
 
-        // ขยับ token จริงทั้งชุดในครั้งเดียว
-        if (poses.size > 0) {
-          await OBR.scene.items.updateItems([...poses.keys()], (its: any[]) => {
+        // ส่งเข้าแมพรวมเป็นชุดเดียว (ลดจำนวนครั้งที่คุยกับ Owlbear ให้ลื่นที่สุด)
+        if (toAdd.length) await OBR.scene.local.addItems(toAdd);
+        if (ups.size) {
+          await OBR.scene.local.updateItems([...ups.keys()], (its: any[]) => {
             for (const it of its) {
-              const p = poses.get(it.id);
-              if (!p) continue;
-              it.visible = true;
-              it.position = { x: p.x, y: p.y };
-              it.scale = { x: p.sx, y: p.sy };
-              it.rotation = p.rot;
+              const up = ups.get(it.id);
+              if (!up) continue;
+              if (up.t === "img") {
+                it.position = up.pos;
+                it.scale = { x: up.sx, y: up.sy };
+                it.rotation = up.rot;
+              } else {
+                const w = Math.max(1, up.u.w), h = Math.max(1, up.u.h);
+                it.width = w; it.height = h;
+                if (up.kind === "circle") it.position = { x: up.u.x, y: up.u.y };
+                else {
+                  const th = ((up.u.rot || 0) * Math.PI) / 180;
+                  it.position = {
+                    x: up.u.x - ((w / 2) * Math.cos(th) - (h / 2) * Math.sin(th)),
+                    y: up.u.y - ((w / 2) * Math.sin(th) + (h / 2) * Math.cos(th)),
+                  };
+                }
+                it.rotation = up.u.rot || 0;
+                it.style.fillOpacity = clamp(up.u.fo);
+                it.style.strokeOpacity = clamp(up.u.so);
+                it.style.strokeWidth = up.u.sw;
+              }
             }
           });
         }
+        if (hideIds.length) await setTokensVisible(hideIds, false);
+        if (showIds.length) await setTokensVisible(showIds, true);
+        if (toDel.length) await OBR.scene.local.deleteItems(toDel);
         if (jobs.every((j) => j.done)) window.clearInterval(timer);
       } catch {
         // ข้ามเฟรมที่พัง ไม่ให้กระทบส่วนอื่น
       } finally {
         busy = false;
       }
-    }, 33);
+    }, 16);
 
     // กันค้าง: ถ้ายังมี token ที่ซ่อนอยู่หลังเอฟเฟกต์ควรจบแล้ว ให้คืนค่า
-    window.setTimeout(() => restoreHidden(), 12000 + Math.max(...todo.map((f) => (f.delay || 0) * 1000)));
+    const lastEnd = Math.max(...todo.map((f) => (f.delay || 0) * 1000)) + 6000;
+    window.setTimeout(async () => {
+      if (!gm) return;
+      const left = todo.map((f) => f.tokenId).filter((i) => hiddenByUs.has(i));
+      left.forEach((i) => hiddenByUs.delete(i));
+      await setTokensVisible(left, true);
+    }, lastEnd);
   } catch {}
 }
