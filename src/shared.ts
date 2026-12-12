@@ -10,7 +10,7 @@ export const MODAL_ID = `${NS}/overlay`;
 
 export type FxType = "none" | "shockwave" | "flash" | "aura" | "burst" | "beam" | "magic" | "slash" | "rays" | "heal";
 // การปรากฏตัวของ token: ป๊อป / ตกลงมา / พุ่งเข้ามาจากข้าง / หมุนเข้ามา / ผุดขึ้นจากพื้น / วาร์ป
-export type EntranceType = "none" | "pop" | "drop" | "slide" | "spin" | "rise" | "warp";
+export type EntranceType = "none" | "pop" | "drop" | "slide" | "spin" | "rise" | "warp" | "lightning" | "smoke" | "beamin";
 
 // ข้อมูลของ token ที่ใช้วาดเอฟเฟกต์ (ส่งไปกับข้อความ เพราะ token ที่ GM ซ่อนอยู่ผู้เล่นจะอ่านไม่ได้)
 export interface TokenSnap {
@@ -29,12 +29,14 @@ export interface TokenEntry {
   img: string;
   trigger: "transition" | "manual"; // เล่นหลังทรานซิชัน หรือเล่นด้วยปุ่มเอง (เช่นเปิดตัวศัตรู)
   fx: FxSettings;
+  banner?: { enabled: boolean; title: string; subtitle: string }; // แบนเนอร์ชื่อก่อนเปิดตัว (เช่นศัตรู)
 }
 
 // ตั้งค่าเอฟเฟกต์ของ token แต่ละตัว (เล่นหลังทรานซิชันจบ)
 export interface FxSettings {
   effect: FxType;
   entrance?: EntranceType;
+  shake?: boolean; // สั่นหน้าจอ (เฉพาะเครื่องตัวเอง) ตอนกระแทก
   color: string;
   duration: number; // วินาที
   delay: number; // วินาที หลังทรานซิชันจบ
@@ -42,13 +44,15 @@ export interface FxSettings {
 }
 
 export interface TokenFx extends Omit<FxSettings, "effect"> {
-  effect: FxType | "dust" | "streak"; // dust/streak ใช้ภายในเท่านั้น
+  effect: FxType | "dust" | "streak" | "lightning" | "smoke"; // dust/streak/lightning/smoke ใช้ภายในเท่านั้น
   tokenId: string;
   dir?: number; // ใช้ภายใน (ทิศของเส้นความเร็ว)
   snap?: TokenSnap;
 }
 
 export interface Fighter {
+  line?: string; // คำพูดสั้นๆ ใต้ชื่อ
+  fx?: number; fy?: number; zoom?: number; // ตำแหน่งและซูมของรูป (fx,fy = 0..1)
   id: string;
   name: string;
   img: string; // รูป portrait หรือรูป token
@@ -61,10 +65,14 @@ export interface PlayerProfile {
   img: string;
 }
 
-export type BattleStyle = "crack" | "reveal" | "slash" | "radiant"; // crack = ร้าวก่อนแล้วเผยตัวละคร, reveal = โชว์ตัวละครก่อนแล้วกระแทกจนแตก, slash = ฟันตัดสไตล์ Persona, radiant = แสงทองสไตล์ Final Fantasy
+export type BattleStyle = "crack" | "reveal" | "slash" | "radiant" | "banner"; // crack = ร้าวก่อนแล้วเผยตัวละคร, reveal = โชว์ตัวละครก่อนแล้วกระแทกจนแตก, slash = ฟันตัดสไตล์ Persona, radiant = แสงทองสไตล์ Final Fantasy
 
 export interface PlayPayload {
   style?: BattleStyle;
+  speed?: number; // 0.6 - 1.6
+  volume?: number; // 0 - 1
+  introUrl?: string; // เพลง/เสียงที่เล่นตั้งแต่เริ่มทรานซิชัน
+  accent?: string; // สีเน้นของแบนเนอร์
   tokenFx?: TokenFx[];
   fighters: Fighter[];
   title: string;

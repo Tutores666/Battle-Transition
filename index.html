@@ -21,7 +21,7 @@
   select { width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
   select:focus-visible, input[type=text]:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .row { display: flex; gap: 8px; align-items: center; }
-  .roster { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; max-height: 230px; overflow-y: auto; }
+  .roster { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; max-height: 330px; overflow-y: auto; }
   .fighter { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; padding: 8px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px; align-items: center; }
   .fighter img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #0c0a14; }
@@ -52,6 +52,12 @@
   .fxgrid label { margin: 0 0 2px; font-size: 12px; }
   .fxgrid input[type=range] { width: 100%; }
   .fxgrid input[type=color] { width: 100%; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .hint { font-size: 11.5px; color: var(--mute); margin-top: 4px; line-height: 1.4; }
+  code { background: #0c0a14; padding: 0 4px; border-radius: 3px; }
+  details.adj { margin-top: 2px; }
+  details.adj summary { cursor: pointer; font-size: 12px; color: var(--mute); }
+  details.adj label { margin: 4px 0 0; font-size: 11.5px; }
+  details.adj input[type=range] { width: 100%; }
   #toast { min-height: 18px; margin-top: 8px; font-size: 12.5px; color: var(--accent2); }
   #playerView { display: none; }
   .me { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: end; }
@@ -104,8 +110,15 @@
     <label for="subtitle">ข้อความรอง</label>
     <input id="subtitle" type="text" maxlength="60" />
     <label class="check"><input id="sound" type="checkbox" /> เปิดเสียงเอฟเฟกต์</label>
-    <label for="shatterUrl">ลิงก์ไฟล์เสียงกระจกแตก (ไม่ใส่ = ใช้เสียงที่สร้างในระบบ)</label>
-    <input id="shatterUrl" type="text" placeholder="https://.../glass-break.mp3" />
+    <label for="introUrl">เพลง/เสียงตอนเริ่มทรานซิชัน (ลิงก์ไฟล์ หรือ /ชื่อไฟล์.mp3)</label>
+    <input id="introUrl" type="text" placeholder="/battle-theme.mp3" />
+    <label for="shatterUrl">เสียงตอนจบทรานซิชัน (ไม่ใส่ = ใช้เสียงที่สร้างในระบบ)</label>
+    <input id="shatterUrl" type="text" placeholder="/glass-break.mp3" />
+    <div class="hint">วางไฟล์เสียงไว้ในโฟลเดอร์ <code>public</code> ของโปรเจกต์ใน GitHub แล้วพิมพ์ <code>/ชื่อไฟล์.mp3</code> เพลงที่เล่นจะค่อยๆ เบาลงตอนทรานซิชันจบ</div>
+    <label for="volume">ความดังเสียง <span id="volumeOut" class="fxlink"></span></label>
+    <input id="volume" type="range" min="0" max="100" step="5" style="width:100%" />
+    <label for="speed">ความเร็วอนิเมชัน <span id="speedOut" class="fxlink"></span></label>
+    <input id="speed" type="range" min="0.6" max="1.6" step="0.05" style="width:100%" />
     <button id="testSound" style="margin-top:8px;width:100%">ทดสอบเสียงกระจกแตก</button>
     <button id="openAudioGM" style="margin-top:6px;width:100%">เปิดตัวเล่นเสียงค้างไว้ (ให้เสียงดังตอนเล่นจริง)</button>
     </div>

@@ -15,6 +15,9 @@ interface State {
   style: BattleStyle;
   fxEnabled: boolean;
   tokens: TokenEntry[];
+  introUrl: string;
+  volume: number;
+  speed: number;
 }
 
 let state: State = {
@@ -26,6 +29,9 @@ let state: State = {
   style: "crack",
   fxEnabled: true,
   tokens: [],
+  introUrl: "",
+  volume: 0.85,
+  speed: 1,
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -94,7 +100,30 @@ function render() {
     url.value = f.custom || "";
     url.setAttribute("aria-label", "ลิงก์รูป portrait");
     url.oninput = () => { f.custom = url.value.trim(); save(); };
-    fields.append(name, url);
+    const line = document.createElement("input");
+    line.type = "text";
+    line.placeholder = "คำพูดสั้นๆ ใต้ชื่อ (ไม่ใส่ก็ได้)";
+    line.value = f.line || "";
+    line.setAttribute("aria-label", "คำพูด");
+    line.oninput = () => { f.line = line.value; save(); };
+    // ปรับตำแหน่ง/ซูมรูป ให้เห็นหน้าตัวละครพอดีในกรอบ
+    const det = document.createElement("details");
+    det.className = "adj";
+    const sm = document.createElement("summary");
+    sm.textContent = "ปรับตำแหน่งรูปในกรอบ";
+    det.appendChild(sm);
+    const slider = (label: string, min: number, max: number, step: number, val: number, set: (v: number) => void) => {
+      const l = document.createElement("label");
+      l.textContent = label;
+      const r = document.createElement("input");
+      r.type = "range"; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(val);
+      r.oninput = () => { set(Number(r.value)); save(); };
+      det.append(l, r);
+    };
+    slider("ซ้าย-ขวา", 0, 1, 0.01, f.fx ?? 0.5, (v) => (f.fx = v));
+    slider("บน-ล่าง (ดันหน้าให้อยู่กลาง)", 0, 1, 0.01, f.fy ?? 0.12, (v) => (f.fy = v));
+    slider("ซูม", 0.8, 2.2, 0.01, f.zoom ?? 1, (v) => (f.zoom = v));
+    fields.append(name, url, line, det);
 
     const btns = document.createElement("div");
     btns.className = "btns";
@@ -119,6 +148,11 @@ function render() {
   ($("sound") as HTMLInputElement).checked = state.sound;
   ($("shatterUrl") as HTMLInputElement).value = state.shatterUrl;
   ($("style") as HTMLSelectElement).value = state.style;
+  ($("introUrl") as HTMLInputElement).value = state.introUrl;
+  ($("volume") as HTMLInputElement).value = String(Math.round(state.volume * 100));
+  $("volumeOut").textContent = `${Math.round(state.volume * 100)}%`;
+  ($("speed") as HTMLInputElement).value = String(state.speed);
+  $("speedOut").textContent = `${state.speed}x`;
 }
 
 const FX_LABELS: Record<FxType, string> = {
@@ -142,6 +176,9 @@ const ENT_LABELS: Record<EntranceType, string> = {
   spin: "หมุน 2 รอบกระโดดเข้ามา",
   rise: "ผุดขึ้นจากพื้นพร้อมวงเวท",
   warp: "วาร์ปเข้ามาพร้อมแฟลช",
+  lightning: "ฟ้าผ่าลงมาแล้วโผล่ (บอส/ศัตรู)",
+  smoke: "ควันดำผุดขึ้นอย่างหนักแน่น (ศัตรู)",
+  beamin: "ลำแสงหย่อนลงมาแล้วปรากฏ",
 };
 
 function defaultFx(idx: number): FxSettings {
@@ -167,6 +204,30 @@ async function testFx(dest: "ALL" | "LOCAL", trigger: "transition" | "manual" | 
   const list = await makeTokenFx(trigger, only);
   if (list.length === 0) return toast("ไม่พบ token ที่จะเล่น (ลบออกจากแมพหรือยังไม่ได้ตั้งเอฟเฟกต์)");
   OBR.broadcast.sendMessage(CH_FX, list, { destination: dest });
+}
+
+// เล่นเอฟเฟกต์ token ให้ทุกคน ถ้าตัวไหนเปิดแบนเนอร์ไว้ จะโชว์แบนเนอร์ชื่อก่อน แล้วค่อยปรากฏตัว
+async function playTokens(trigger: "transition" | "manual" | "all", only?: string[]) {
+  const list = await makeTokenFx(trigger, only);
+  if (list.length === 0) return toast("ไม่พบ token ที่จะเล่น (ลบออกจากแมพหรือยังไม่ได้ตั้งเอฟเฟกต์)");
+  const withBanner = state.tokens.find((t) => t.banner?.enabled && list.some((f) => f.tokenId === t.tokenId));
+  if (!withBanner) {
+    OBR.broadcast.sendMessage(CH_FX, list, { destination: "ALL" });
+    return;
+  }
+  const b = withBanner.banner!;
+  const payload: PlayPayload = {
+    style: "banner",
+    fighters: [{ id: withBanner.tokenId, name: b.title || withBanner.name, img: withBanner.img }],
+    title: b.title || withBanner.name,
+    subtitle: b.subtitle,
+    sound: state.sound,
+    speed: state.speed,
+    volume: state.volume,
+    accent: withBanner.fx.color,
+    tokenFx: list,
+  };
+  OBR.broadcast.sendMessage(CH_PLAY, payload, { destination: "ALL" });
 }
 
 async function addTokens() {
@@ -219,7 +280,7 @@ function renderFx() {
     btns.className = "btns";
     const play = document.createElement("button");
     play.className = "small"; play.textContent = "▶"; play.title = "เล่นเอฟเฟกต์ตัวนี้ให้ทุกคนเห็น";
-    play.onclick = () => testFx("ALL", "all", [t.tokenId]);
+    play.onclick = () => playTokens("all", [t.tokenId]);
     const hide = document.createElement("button");
     hide.className = "small"; hide.textContent = "ซ่อน"; hide.title = "ซ่อน token ไว้ก่อน แล้วกด ▶ เพื่อเปิดตัว";
     hide.onclick = async () => { await setTokensVisible([t.tokenId], false); toast(`ซ่อน ${t.name} แล้ว กด ▶ เพื่อเปิดตัว`); };
@@ -256,6 +317,36 @@ function renderFx() {
     trigField.style.gridColumn = "1 / -1";
     const entField = field("การปรากฏตัวของ token", mkSel<EntranceType>(ENT_LABELS, fx.entrance || "pop", (v) => (fx.entrance = v)));
     entField.style.gridColumn = "1 / -1";
+    const shakeBox = document.createElement("label");
+    shakeBox.className = "check";
+    shakeBox.style.margin = "2px 0 0";
+    const shakeCb = document.createElement("input");
+    shakeCb.type = "checkbox"; shakeCb.checked = fx.shake !== false;
+    shakeCb.onchange = () => { fx.shake = shakeCb.checked; save(); };
+    shakeBox.append(shakeCb, document.createTextNode(" สั่นหน้าจอเบาๆ ตอนกระแทก"));
+    shakeBox.style.gridColumn = "1 / -1";
+    if (!t.banner) t.banner = { enabled: false, title: t.name, subtitle: "" };
+    const ban = t.banner;
+    const banBox = document.createElement("div");
+    banBox.style.gridColumn = "1 / -1";
+    const banLabel = document.createElement("label");
+    banLabel.className = "check";
+    banLabel.style.margin = "2px 0 0";
+    const banCb = document.createElement("input");
+    banCb.type = "checkbox"; banCb.checked = ban.enabled;
+    banLabel.append(banCb, document.createTextNode(" แสดงแบนเนอร์ชื่อก่อนเปิดตัว (เหมือนเปิดตัวบอส)"));
+    const banTitle = document.createElement("input");
+    banTitle.type = "text"; banTitle.placeholder = "ชื่อบนแบนเนอร์"; banTitle.value = ban.title;
+    banTitle.oninput = () => { ban.title = banTitle.value; save(); };
+    const banSub = document.createElement("input");
+    banSub.type = "text"; banSub.placeholder = "คำบรรยายสั้นๆ เช่น ราชามังกรเพลิง"; banSub.value = ban.subtitle;
+    banSub.oninput = () => { ban.subtitle = banSub.value; save(); };
+    const banFields = document.createElement("div");
+    banFields.style.cssText = "display:flex;flex-direction:column;gap:4px;margin-top:4px";
+    banFields.append(banTitle, banSub);
+    banFields.style.display = ban.enabled ? "flex" : "none";
+    banCb.onchange = () => { ban.enabled = banCb.checked; banFields.style.display = ban.enabled ? "flex" : "none"; save(); };
+    banBox.append(banLabel, banFields);
     const col = document.createElement("input");
     col.type = "color"; col.value = fx.color;
     col.oninput = () => { fx.color = col.value; save(); };
@@ -272,6 +363,8 @@ function renderFx() {
     grid.append(
       trigField,
       entField,
+      shakeBox,
+      banBox,
       field("เอฟเฟกต์รอบ token", mkSel<FxType>(FX_LABELS, fx.effect, (v) => (fx.effect = v))),
       field("สี", col),
       field("ความยาวเอฟเฟกต์", range(0.5, 3, 0.1, fx.duration, (v) => (fx.duration = v), " วิ")),
@@ -349,12 +442,15 @@ async function buildPayload(): Promise<PlayPayload> {
     } catch {}
   }
   return {
-    fighters: state.fighters.map((f) => ({ id: f.id, name: f.name, img: f.custom || f.img })),
+    fighters: state.fighters.map((f) => ({ id: f.id, name: f.name, img: f.custom || f.img, line: f.line, fx: f.fx, fy: f.fy, zoom: f.zoom })),
     title: state.title.trim() || "BATTLE START",
     subtitle: state.subtitle.trim(),
     sound: state.sound,
     shatterUrl: state.shatterUrl.trim(),
     style: state.style,
+    speed: state.speed,
+    volume: state.volume,
+    introUrl: state.introUrl.trim(),
     tokenFx: state.fxEnabled ? await makeTokenFx("transition") : [],
   };
 }
@@ -375,7 +471,7 @@ async function startGM() {
   $("tabBtnFx").onclick = () => showTab("fx");
   $("fxEnabled").onchange = (e) => { state.fxEnabled = (e.target as HTMLInputElement).checked; save(); };
   $("fxAddTokens").onclick = addTokens;
-  $("fxPlayManual").onclick = () => testFx("ALL", "manual");
+  $("fxPlayManual").onclick = () => playTokens("manual");
   $("fxHideManual").onclick = async () => {
     const ids = state.tokens.filter((t) => t.trigger === "manual").map((t) => t.tokenId);
     await setTokensVisible(ids, false);
@@ -388,16 +484,28 @@ async function startGM() {
   $("clearAll").onclick = () => { state.fighters = []; save(); render(); };
   $("title").oninput = (e) => { state.title = (e.target as HTMLInputElement).value; save(); };
   $("subtitle").oninput = (e) => { state.subtitle = (e.target as HTMLInputElement).value; save(); };
+  $("introUrl").oninput = (e) => { state.introUrl = (e.target as HTMLInputElement).value; save(); };
+  $("volume").oninput = (e) => { state.volume = Number((e.target as HTMLInputElement).value) / 100; $("volumeOut").textContent = `${Math.round(state.volume * 100)}%`; save(); };
+  $("speed").oninput = (e) => { state.speed = Number((e.target as HTMLInputElement).value); $("speedOut").textContent = `${state.speed}x`; save(); };
   $("style").onchange = (e) => { state.style = (e.target as HTMLSelectElement).value as BattleStyle; save(); };
   $("shatterUrl").oninput = (e) => { state.shatterUrl = (e.target as HTMLInputElement).value; save(); };
   $("testSound").onclick = async () => {
     const url = state.shatterUrl.trim();
     if (url) {
-      try { await new Audio(url).play(); toast("กำลังเล่นไฟล์เสียงของคุณ"); }
+      try { const el = new Audio(url); el.volume = state.volume; await el.play(); toast("กำลังเล่นไฟล์เสียงของคุณ"); }
       catch { toast("เล่นไฟล์เสียงไม่ได้ ตรวจลิงก์อีกครั้ง"); }
       return;
     }
-    const ok = await new BattleAudio().test();
+    const intro = state.introUrl.trim();
+    if (intro) {
+      try {
+        const el = new Audio(intro);
+        el.volume = state.volume;
+        await el.play();
+        window.setTimeout(() => el.pause(), 4000);
+      } catch { toast("เล่นไฟล์เพลงตอนเริ่มไม่ได้ ตรวจลิงก์อีกครั้ง"); }
+    }
+    const ok = await new BattleAudio(state.volume).test();
     toast(ok ? "กำลังเล่นเสียงทดสอบ" : "เบราว์เซอร์ไม่ให้เล่นเสียง");
   };
   $("sound").onchange = (e) => { state.sound = (e.target as HTMLInputElement).checked; save(); };

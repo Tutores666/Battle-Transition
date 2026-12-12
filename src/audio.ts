@@ -8,11 +8,11 @@ export class BattleAudio {
   private reverb?: ConvolverNode;
   enabled = false;
 
-  constructor() {
+  constructor(volume = 1) {
     const AC = window.AudioContext || (window as any).webkitAudioContext;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.85;
+    this.master.gain.value = 0.85 * volume;
     const comp = this.ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(this.ctx.destination);
     const len = this.ctx.sampleRate * 2;

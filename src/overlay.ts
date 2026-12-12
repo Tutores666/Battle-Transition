@@ -3,13 +3,15 @@ import { AUDIO_FLAG, CH_FX, CH_START, MODAL_ID, PlayPayload, T } from "./shared"
 
 type Timeline = { fly?: number; slam: number; panels: number; title: number; exit: number; end: number; hits?: number[] };
 // แบบที่ 2: โชว์ตัวละครให้ครบก่อน แล้วกระแทกสามครั้ง รอยร้าวค่อยๆ ลามจนแตก
+const TL5: Timeline = { slam: -10, panels: 0.3, title: 0.5, exit: 2.6, end: 3.4 };
 const TL3: Timeline = { slam: -10, panels: 0.55, title: 1.6, exit: 3.9, end: 5.0 };
 const TL4: Timeline = { slam: -10, panels: 1.0, title: 2.2, exit: 4.3, end: 5.5 };
 const TL2: Timeline = { slam: -10, panels: 0.15, title: 1.7, exit: 4.3, end: 5.5, hits: [2.7, 3.15, 3.6] };
 let TL: Timeline = T;
 let STYLE = 1;
+let SPEED = 1;
 let currentPayload: PlayPayload | null = null;
-const SOUND_KIND = (): "shatter" | "slash" | "chime" => (STYLE === 3 ? "slash" : STYLE === 4 ? "chime" : "shatter");
+const SOUND_KIND = (): "shatter" | "slash" | "chime" => (STYLE === 3 || STYLE === 5 ? "slash" : STYLE === 4 ? "chime" : "shatter");
 import { BattleAudio } from "./audio";
 
 type Img = CanvasImageSource & { width: number; height: number };
@@ -237,13 +239,14 @@ function makeGlass(seed: number): Glass {
 
 // ---------- ฉากหลัก (วาดลง offscreen) ----------
 interface Scene {
-  fighters: { name: string; img: Img; hue: number }[];
+  fighters: { name: string; img: Img; hue: number; fx: number; fy: number; zoom: number; line: string }[];
   title: string;
   subtitle: string;
   glass: Glass;
   motes: { x: number; y: number; sp: number; r: number; ph: number }[];
   rays: { a: number; w: number; al: number }[];
   halftone: HTMLCanvasElement | null;
+  accent: string;
   chips: { a: number; sp: number; rot: number; rs: number; size: number }[];
 }
 
@@ -306,11 +309,11 @@ function drawStage(sc: Scene, t: number) {
 
     // รูป portrait (ชิดบน, ซูมช้าๆ)
     const [iw, ih] = dim(f.img);
-    const zoom = 1.0 + 0.05 * clamp(tp / 4);
+    const zoom = (1.0 + 0.05 * clamp(tp / 4)) * f.zoom;
     const scl = Math.max(bw / iw, H / ih) * zoom;
     const dw = iw * scl, dh = ih * scl;
-    const dx = x0 + (bw - dw) / 2 + (i % 2 ? -1 : 1) * 26 * S * tp * 0.4;
-    const dy = (H - dh) * 0.12;
+    const dx = x0 + (bw - dw) * f.fx + (i % 2 ? -1 : 1) * 26 * S * tp * 0.4;
+    const dy = (H - dh) * f.fy;
     g.drawImage(f.img, dx, dy, dw, dh);
 
     // เงาด้านล่างสำหรับชื่อ
@@ -340,6 +343,14 @@ function drawStage(sc: Scene, t: number) {
     g.fillStyle = "#fff"; g.fillText(f.name, 0, 0);
     g.fillStyle = `hsl(${f.hue} 90% 62%)`;
     g.fillRect(-50 * S, 16 * S, 100 * S, 5 * S);
+    if (f.line) {
+      g.font = `italic 600 ${Math.max(12, 20 * S)}px "Noto Sans Thai", system-ui, sans-serif`;
+      g.lineWidth = 5 * S;
+      g.strokeStyle = "rgba(10,6,24,.9)";
+      g.strokeText(f.line, 0, 44 * S);
+      g.fillStyle = "rgba(255,255,255,.92)";
+      g.fillText(f.line, 0, 44 * S);
+    }
     g.restore();
     g.restore();
 
@@ -853,28 +864,37 @@ function drawSlashStage(sc: Scene, t: number) {
     g.fillStyle = pg; g.fillRect(-cw, -ch, cw * 2, ch * 2);
     const [iw, ih] = dim(f.img);
     const bw = cw + sk * 2;
-    const zoom = 1.04 + 0.04 * clamp((t - TL.panels) / 3);
+    const zoom = (1.04 + 0.04 * clamp((t - TL.panels) / 3)) * f.zoom;
     const scl = Math.max(bw / iw, ch / ih) * zoom;
     const dw = iw * scl, dh = ih * scl;
-    g.drawImage(f.img, -dw / 2, -ch / 2 + (ch - dh) * 0.1, dw, dh);
+    g.drawImage(f.img, -bw / 2 + (bw - dw) * f.fx, -ch / 2 + (ch - dh) * f.fy, dw, dh);
     const shd = g.createLinearGradient(0, ch * 0.1, 0, ch / 2);
     shd.addColorStop(0, "rgba(0,0,0,0)"); shd.addColorStop(1, "rgba(0,0,0,.85)");
     g.fillStyle = shd; g.fillRect(-cw, ch * 0.1, cw * 2, ch);
     const fl = clamp(1 - (lt - 0.42) / 0.25);
     if (lt > 0.42 && fl > 0) { g.fillStyle = `rgba(255,255,255,${0.7 * fl * fl})`; g.fillRect(-cw, -ch, cw * 2, ch * 2); }
-    // แถบชื่อ
+    // แถบชื่อ (มีบรรทัดคำพูดเพิ่มถ้าตั้งไว้)
     g.save();
     g.transform(1, 0, -0.1, 1, 0, 0);
+    const lineH = f.line ? 30 * S : 0;
+    const barTop = ch / 2 - 66 * S - lineH, barH = 44 * S + lineH;
     g.fillStyle = "#050507";
-    g.fillRect(-cw * 0.46, ch / 2 - 66 * S, cw * 0.92, 44 * S);
+    g.fillRect(-cw * 0.46, barTop, cw * 0.92, barH);
     g.fillStyle = "#e5122d";
-    g.fillRect(-cw * 0.46, ch / 2 - 22 * S, cw * 0.92, 5 * S);
+    g.fillRect(-cw * 0.46, barTop + barH, cw * 0.92, 5 * S);
     g.textAlign = "center"; g.textBaseline = "middle";
     g.font = `italic 900 ${Math.max(16, 30 * S)}px Impact, "Arial Black", "Noto Sans Thai", sans-serif`;
     let nm = f.name;
     while (nm.length > 2 && g.measureText(nm).width > cw * 0.85) nm = nm.slice(0, -1);
     g.fillStyle = "#fff";
-    g.fillText(nm, 0, ch / 2 - 44 * S);
+    g.fillText(nm, 0, barTop + 22 * S);
+    if (f.line) {
+      g.font = `italic 600 ${Math.max(11, 18 * S)}px "Noto Sans Thai", system-ui, sans-serif`;
+      let ln = f.line;
+      while (ln.length > 2 && g.measureText(ln).width > cw * 0.86) ln = ln.slice(0, -1);
+      g.fillStyle = "#ffd5da";
+      g.fillText(ln, 0, barTop + 44 * S + lineH / 2 - 2 * S);
+    }
     g.restore();
     g.restore();
     g.restore();
@@ -1066,7 +1086,7 @@ function frameRadiant(sc: Scene, t: number) {
     const e = easeOutCubic(p);
     const slotW = W / n;
     const fw = Math.min(slotW * 0.8, H * 0.4), fh = fw * 1.6;
-    const fcx = (i + 0.5) * slotW, fcy = H * 0.45 + (1 - e) * fh * 0.35;
+    const fcx = (i + 0.5) * slotW, fcy = H * 0.415 + (1 - e) * fh * 0.35;
 
     // เสาแสง
     const pe = Math.sin(Math.PI * clamp(lt / 1.0));
@@ -1090,9 +1110,9 @@ function frameRadiant(sc: Scene, t: number) {
     pbg.addColorStop(0, `hsl(${f.hue} 55% 30%)`); pbg.addColorStop(1, `hsl(${f.hue} 60% 9%)`);
     g.fillStyle = pbg; g.fillRect(fcx - fw, fcy - fh, fw * 2, fh * 2);
     const [iw, ih] = dim(f.img);
-    const scl = Math.max(fw / iw, fh / ih) * (1.04 + 0.03 * clamp((t - TL.panels) / 3));
+    const scl = Math.max(fw / iw, fh / ih) * (1.04 + 0.03 * clamp((t - TL.panels) / 3)) * f.zoom;
     const dw = iw * scl, dh = ih * scl;
-    g.drawImage(f.img, fcx - dw / 2, fcy - fh / 2 + (fh - dh) * 0.12, dw, dh);
+    g.drawImage(f.img, fcx - fw / 2 + (fw - dw) * f.fx, fcy - fh / 2 + (fh - dh) * f.fy, dw, dh);
     const sweep = clamp((lt - 0.7) / 0.7);
     if (sweep > 0 && sweep < 1) {
       g.save();
@@ -1134,13 +1154,22 @@ function frameRadiant(sc: Scene, t: number) {
     while (nm.length > 2 && g.measureText(nm).width > rw * 0.88) nm = nm.slice(0, -1);
     g.fillStyle = "#1a1235";
     g.fillText(nm, fcx, ry + rh / 2 + 1 * S);
+    if (f.line) {
+      g.font = `italic 600 ${Math.max(11, 20 * S)}px "Noto Sans Thai", Georgia, serif`;
+      let ln = f.line;
+      while (ln.length > 2 && g.measureText(ln).width > rw * 1.1) ln = ln.slice(0, -1);
+      g.lineWidth = 5 * S; g.strokeStyle = "rgba(8,6,30,.9)";
+      g.strokeText(ln, fcx, ry + rh + 20 * S);
+      g.fillStyle = "#f6e4ae";
+      g.fillText(ln, fcx, ry + rh + 20 * S);
+    }
   });
 
   // 5) ข้อความหลักสีทอง พร้อมเส้นประดับ
   const tl = t - TL.title;
   if (tl > 0) {
     const p = clamp(tl / 0.8);
-    const ty = H * 0.865;
+    const ty = H * 0.885;
     g.save();
     g.translate(cx, ty);
     const s2 = 1.12 - 0.12 * easeOutCubic(p);
@@ -1212,10 +1241,134 @@ function frameRadiant(sc: Scene, t: number) {
   }
 }
 
+// ---------- แบนเนอร์เปิดตัว (ศัตรู/บอส) ----------
+function frameBanner(sc: Scene, t: number) {
+  const g = ctx;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const f = sc.fighters[0];
+  const acc = sc.accent;
+  const exitP = clamp((t - TL.exit) / 0.7);
+  const ga = 1 - easeInCubic(exitP);
+  const cx = W / 2, cy = H * 0.5;
+  const enter = easeOutExpo(clamp(t / 0.4));
+  const bandH = H * 0.3 * (1 - easeInCubic(exitP));
+  const amp = t < 0.7 ? 8 * S * Math.exp(-t * 6) : t >= TL.exit ? 10 * S * Math.exp(-(t - TL.exit) * 8) : 0;
+  const shx = (Math.random() - 0.5) * amp, shy = (Math.random() - 0.5) * amp;
+
+  // มืดลงเล็กน้อยรอบๆ
+  g.globalAlpha = 0.55 * clamp(t / 0.3) * ga;
+  g.fillStyle = "#04030a"; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 1;
+
+  g.save();
+  g.translate(shx, shy);
+  const slide = (1 - enter) * W * 1.1 - exitP * W * 0.6;
+  // แถบสีเน้นด้านหลัง
+  g.save();
+  g.translate(cx + slide * -0.7, cy);
+  g.transform(1, 0, -0.22, 1, 0, 0);
+  g.globalAlpha = 0.9 * ga;
+  g.fillStyle = acc;
+  g.fillRect(-W * 0.8, -bandH * 0.62, W * 1.6, bandH * 1.24);
+  g.restore();
+  // แถบดำหลัก
+  g.save();
+  g.translate(cx + slide, cy);
+  g.transform(1, 0, -0.22, 1, 0, 0);
+  g.globalAlpha = ga;
+  g.fillStyle = "#06050b";
+  g.fillRect(-W * 0.8, -bandH / 2, W * 1.6, bandH);
+  g.fillStyle = "rgba(255,255,255,.9)";
+  g.fillRect(-W * 0.8, -bandH / 2, W * 1.6, 4 * S);
+  g.fillRect(-W * 0.8, bandH / 2 - 4 * S, W * 1.6, 4 * S);
+  // เส้นความเร็วในแถบ
+  g.fillStyle = "rgba(255,255,255,.07)";
+  sc.rays.forEach((r, i) => {
+    if (i > 24) return;
+    const L = (180 + (i % 5) * 90) * S;
+    const x = ((r.a * 200 + t * (700 + (i % 4) * 200)) % (W * 1.6 + L)) - W * 0.8;
+    const y = (-0.5 + ((i * 0.37) % 1)) * bandH;
+    g.fillRect(x, y, L, 3 * S);
+  });
+  g.restore();
+
+  // รูปตัวละครโผล่เหนือแถบด้านซ้าย
+  if (f) {
+    const lt = t - TL.panels;
+    const p = clamp(lt / 0.5);
+    if (p > 0) {
+      const e = easeOutBack(p, 1.5);
+      const ch = H * 0.62, cw = ch * 0.62, sk = ch * 0.07;
+      const px = W * 0.2 + (1 - e) * -W * 0.4 - exitP * W * 0.5, py = cy - bandH * 0.1;
+      g.save();
+      g.globalAlpha = ga;
+      g.translate(px, py);
+      g.rotate(-0.03);
+      const quad = (k: number): Pt[] => [
+        [(-cw / 2 + sk) * k, (-ch / 2) * k], [(cw / 2 + sk) * k, (-ch / 2) * k],
+        [(cw / 2 - sk) * k, (ch / 2) * k], [(-cw / 2 - sk) * k, (ch / 2) * k],
+      ];
+      g.save(); g.translate(14 * S, 12 * S); polyPath(g, quad(1.03)); g.fillStyle = "rgba(0,0,0,.55)"; g.fill(); g.restore();
+      polyPath(g, quad(1.04)); g.fillStyle = "#ffffff"; g.fill();
+      g.save();
+      polyPath(g, quad(1)); g.clip();
+      const bgc = g.createLinearGradient(0, -ch / 2, 0, ch / 2);
+      bgc.addColorStop(0, `hsl(${f.hue} 45% 26%)`); bgc.addColorStop(1, `hsl(${f.hue} 55% 8%)`);
+      g.fillStyle = bgc; g.fillRect(-cw, -ch, cw * 2, ch * 2);
+      const [iw, ih] = dim(f.img);
+      const bw = cw + sk * 2;
+      const scl = Math.max(bw / iw, ch / ih) * f.zoom;
+      const dw = iw * scl, dh = ih * scl;
+      g.drawImage(f.img, -bw / 2 + (bw - dw) * f.fx, -ch / 2 + (ch - dh) * f.fy, dw, dh);
+      const fl = clamp(1 - (lt - 0.35) / 0.2);
+      if (lt > 0.35 && fl > 0) { g.fillStyle = `rgba(255,255,255,${0.7 * fl * fl})`; g.fillRect(-cw, -ch, cw * 2, ch * 2); }
+      g.restore();
+      g.restore();
+    }
+  }
+
+  // ชื่อและคำอธิบายพุ่งเข้ามาจากขวา
+  const tl = t - TL.title;
+  if (tl > 0) {
+    const p = clamp(tl / 0.35);
+    const e = easeOutExpo(p);
+    g.save();
+    g.globalAlpha = ga * clamp(p * 3);
+    g.translate(W * 0.37 + (1 - e) * W * 0.6 + exitP * W * 0.3, cy);
+    g.transform(1, 0, -0.22, 1, 0, 0);
+    g.textAlign = "left"; g.textBaseline = "middle"; g.lineJoin = "round";
+    let fs = 112 * S;
+    const font = (v: number) => `italic 900 ${v}px Impact, "Arial Black", "Noto Sans Thai", sans-serif`;
+    g.font = font(fs);
+    const maxW = W * 0.56;
+    const mw = g.measureText(sc.title).width;
+    if (mw > maxW) { fs *= maxW / mw; g.font = font(fs); }
+    g.fillStyle = acc; g.fillText(sc.title, 5 * S, -bandH * 0.08 + 5 * S);
+    g.strokeStyle = "#06050b"; g.lineWidth = fs * 0.08; g.strokeText(sc.title, 0, -bandH * 0.08);
+    g.fillStyle = "#ffffff"; g.fillText(sc.title, 0, -bandH * 0.08);
+    if (sc.subtitle) {
+      g.font = `italic 700 ${Math.max(14, 36 * S)}px "Noto Sans Thai", system-ui, sans-serif`;
+      g.fillStyle = "#ffe6ea";
+      g.fillText(sc.subtitle, 4 * S, fs * 0.62);
+    }
+    g.restore();
+  }
+  g.restore();
+
+  // แฟลช
+  let fl = 0;
+  if (t < 0.1) fl = 0.7 * (1 - t / 0.1);
+  const le = t - TL.exit;
+  if (le >= 0 && le < 0.2) fl = Math.max(fl, 0.5 * (1 - le / 0.2));
+  if (fl > 0) { g.globalAlpha = 1; g.fillStyle = `rgba(255,255,255,${fl})`; g.fillRect(0, 0, W, H); }
+}
+
 function frame(sc: Scene, t: number) {
   if (STYLE === 2) frameReveal(sc, t);
   else if (STYLE === 3) frameSlash(sc, t);
   else if (STYLE === 4) frameRadiant(sc, t);
+  else if (STYLE === 5) frameBanner(sc, t);
   else frameCrack(sc, t);
 }
 
@@ -1245,19 +1398,24 @@ function parsePayload(): PlayPayload {
 async function run() {
   const payload = parsePayload();
   currentPayload = payload;
-  STYLE = payload.style === "reveal" ? 2 : payload.style === "slash" ? 3 : payload.style === "radiant" ? 4 : 1;
-  TL = STYLE === 2 ? TL2 : STYLE === 3 ? TL3 : STYLE === 4 ? TL4 : T;
+  STYLE = payload.style === "reveal" ? 2 : payload.style === "slash" ? 3 : payload.style === "radiant" ? 4 : payload.style === "banner" ? 5 : 1;
+  TL = STYLE === 2 ? TL2 : STYLE === 3 ? TL3 : STYLE === 4 ? TL4 : STYLE === 5 ? TL5 : T;
+  SPEED = clamp(payload.speed || 1, 0.6, 1.6);
+  const volume = clamp(payload.volume ?? 0.85, 0, 1);
   resize();
 
   let hostAlive = false;
   try { hostAlive = Date.now() - Number(localStorage.getItem(AUDIO_FLAG) || 0) < 3500; } catch {}
-  const audio = payload.sound && !hostAlive ? new BattleAudio() : null;
+  const audio = payload.sound && !hostAlive ? new BattleAudio(volume) : null;
   const soundOk = audio ? await audio.unlock() : false;
 
   const fighters = await Promise.all(
     payload.fighters.slice(0, 6).map(async (f, i) => {
       const hue = HUES[i % HUES.length];
-      return { name: f.name, hue, img: await loadImg(f.img, f.name, hue) };
+      return {
+        name: f.name, hue, img: await loadImg(f.img, f.name, hue),
+        fx: f.fx ?? 0.5, fy: f.fy ?? 0.12, zoom: f.zoom ?? 1, line: (f.line || "").trim(),
+      };
     })
   );
 
@@ -1271,28 +1429,46 @@ async function run() {
     halftone: STYLE === 3 ? makeHalftone() : null,
     chips: Array.from({ length: 30 }, () => ({ a: r() * Math.PI * 2, sp: 140 + r() * 420, rot: r() * 6, rs: (r() - 0.5) * 10, size: 3 + r() * 7 })),
     rays: Array.from({ length: 64 }, () => ({ a: r() * Math.PI * 2, w: 0.004 + r() * 0.014, al: 0.03 + r() * 0.1 })),
+    accent: payload.accent || "#e5122d",
   };
 
+  const exitSec = TL.exit / SPEED, endSec = TL.end / SPEED;
   if (OBR.isAvailable) {
-    OBR.broadcast.sendMessage(CH_START, { n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "", exit: TL.exit, kind: SOUND_KIND() }, { destination: "LOCAL" });
+    OBR.broadcast.sendMessage(CH_START, {
+      n: fighters.length, sound: payload.sound, shatterUrl: payload.shatterUrl || "", exit: exitSec, kind: SOUND_KIND(),
+      introUrl: payload.introUrl || "", volume, endSec,
+    }, { destination: "LOCAL" });
   }
   const custom = soundOk && !!payload.shatterUrl;
   let shatterEl: HTMLAudioElement | null = null;
   if (custom) {
     shatterEl = new Audio(payload.shatterUrl);
     shatterEl.preload = "auto";
+    shatterEl.volume = volume;
+  }
+  // เพลง/เสียงตอนเริ่ม (กรณีไม่มีตัวเล่นเสียงค้างไว้ ลองเล่นเองเผื่อเบราว์เซอร์อนุญาต)
+  let introEl: HTMLAudioElement | null = null;
+  if (payload.sound && !hostAlive && payload.introUrl) {
+    introEl = new Audio(payload.introUrl);
+    introEl.volume = volume;
+    introEl.play().catch(() => {});
   }
   let shatterPlayed = false;
-  if (soundOk) audio!.play(fighters.length, custom, TL.exit, SOUND_KIND());
+  if (soundOk) audio!.play(fighters.length, custom, exitSec, SOUND_KIND());
 
   const start = performance.now();
   const loop = () => {
-    const t = (performance.now() - start) / 1000;
+    const real = (performance.now() - start) / 1000;
+    const t = real * SPEED;
+    if (introEl) {
+      const left = endSec - real;
+      introEl.volume = volume * clamp(left / 0.8);
+    }
     if (shatterEl && !shatterPlayed && t >= TL.exit) {
       shatterPlayed = true;
       shatterEl.play().catch(() => {});
     }
-    if (t >= TL.end) return finish(audio);
+    if (t >= TL.end) { introEl?.pause(); return finish(audio); }
     frame(sc, t);
     requestAnimationFrame(loop);
   };
