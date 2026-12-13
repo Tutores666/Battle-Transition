@@ -1,7 +1,7 @@
 import OBR from "@owlbear-rodeo/sdk";
 import { AUDIO_ID, BattleStyle, CH_FX, CH_PLAY, META_PLAYER, META_STATE, Fighter, EntranceType, FxSettings, FxType, PlayPayload, PlayerProfile, TokenEntry, TokenFx } from "./shared";
 import { BattleAudio } from "./audio";
-import { setTokensVisible, snapshotTokens } from "./tokenFx";
+import { hideTokens, snapshotTokens } from "./tokenFx";
 import { loadProfile, publishProfile, saveProfile } from "./playerProfile";
 
 const MAX_FIGHTERS = 6;
@@ -195,14 +195,34 @@ async function makeTokenFx(trigger: "transition" | "manual" | "all", only?: stri
   const out: TokenFx[] = [];
   for (const t of entries) {
     const snap = snaps.get(t.tokenId);
-    if (snap) out.push({ tokenId: t.tokenId, ...t.fx, snap });
+    if (!snap) continue;
+    if (t.hiddenScale) snap.scale = { ...t.hiddenScale };
+    else if (snap.scale.x < 0.01) snap.scale = { x: 1, y: 1 };
+    out.push({ tokenId: t.tokenId, ...t.fx, snap });
   }
   return out;
+}
+
+function clearHidden(ids: string[]) {
+  state.tokens.forEach((t) => { if (ids.includes(t.tokenId)) delete t.hiddenScale; });
+  save();
+}
+
+async function hideEntry(t: TokenEntry) {
+  if (!t.hiddenScale) {
+    const snap = (await snapshotTokens([t.tokenId])).get(t.tokenId);
+    if (!snap) return false;
+    if (snap.scale.x >= 0.01) t.hiddenScale = { ...snap.scale };
+  }
+  await hideTokens([t.tokenId]);
+  save();
+  return true;
 }
 
 async function testFx(dest: "ALL" | "LOCAL", trigger: "transition" | "manual" | "all", only?: string[]) {
   const list = await makeTokenFx(trigger, only);
   if (list.length === 0) return toast("ไม่พบ token ที่จะเล่น (ลบออกจากแมพหรือยังไม่ได้ตั้งเอฟเฟกต์)");
+  clearHidden(list.map((f) => f.tokenId));
   OBR.broadcast.sendMessage(CH_FX, list, { destination: dest });
 }
 
@@ -210,6 +230,7 @@ async function testFx(dest: "ALL" | "LOCAL", trigger: "transition" | "manual" | 
 async function playTokens(trigger: "transition" | "manual" | "all", only?: string[]) {
   const list = await makeTokenFx(trigger, only);
   if (list.length === 0) return toast("ไม่พบ token ที่จะเล่น (ลบออกจากแมพหรือยังไม่ได้ตั้งเอฟเฟกต์)");
+  clearHidden(list.map((f) => f.tokenId));
   const withBanner = state.tokens.find((t) => t.banner?.enabled && list.some((f) => f.tokenId === t.tokenId));
   if (!withBanner) {
     OBR.broadcast.sendMessage(CH_FX, list, { destination: "ALL" });
@@ -283,7 +304,7 @@ function renderFx() {
     play.onclick = () => playTokens("all", [t.tokenId]);
     const hide = document.createElement("button");
     hide.className = "small"; hide.textContent = "ซ่อน"; hide.title = "ซ่อน token ไว้ก่อน แล้วกด ▶ เพื่อเปิดตัว";
-    hide.onclick = async () => { await setTokensVisible([t.tokenId], false); toast(`ซ่อน ${t.name} แล้ว กด ▶ เพื่อเปิดตัว`); };
+    hide.onclick = async () => { const ok = await hideEntry(t); toast(ok ? `ซ่อน ${t.name} แล้ว กด ▶ เพื่อเปิดตัว` : "หา token ไม่เจอบนแมพ"); };
     const del = document.createElement("button");
     del.className = "small"; del.textContent = "✕"; del.title = "เอาออกจากรายการ";
     del.onclick = () => { state.tokens.splice(i, 1); save(); renderFx(); };
@@ -473,9 +494,9 @@ async function startGM() {
   $("fxAddTokens").onclick = addTokens;
   $("fxPlayManual").onclick = () => playTokens("manual");
   $("fxHideManual").onclick = async () => {
-    const ids = state.tokens.filter((t) => t.trigger === "manual").map((t) => t.tokenId);
-    await setTokensVisible(ids, false);
-    toast(ids.length ? "ซ่อน token กลุ่มปุ่มเองแล้ว กด “เล่นกลุ่มปุ่มเอง” เพื่อเปิดตัว" : "ยังไม่มี token กลุ่มนี้");
+    const group = state.tokens.filter((t) => t.trigger === "manual");
+    for (const t of group) await hideEntry(t);
+    toast(group.length ? "ซ่อน token กลุ่มปุ่มเองแล้ว กด “เล่นกลุ่มปุ่มเอง” เพื่อเปิดตัว" : "ยังไม่มี token กลุ่มนี้");
   };
   $("fxTestMe").onclick = () => testFx("LOCAL", "all");
   $("pullPlayers").onclick = pullPlayers;

@@ -11,6 +11,7 @@ export default defineConfig({
         background: resolve(__dirname, "background.html"),
         overlay: resolve(__dirname, "overlay.html"),
         audioHost: resolve(__dirname, "audio-host.html"),
+        tokenFx: resolve(__dirname, "token-fx.html"),
       },
     },
   },

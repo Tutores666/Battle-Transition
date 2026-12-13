@@ -6,6 +6,8 @@ export const CH_START = `${NS}/start`;
 export const AUDIO_ID = `${NS}/audio-host`;
 export const AUDIO_FLAG = `${NS}/audio-host-alive`;
 export const CH_FX = `${NS}/token-fx`;
+export const FX_MODAL_ID = `${NS}/fx-overlay`;
+export const FX_JOB_KEY = `${NS}/fx-job`;
 export const MODAL_ID = `${NS}/overlay`;
 
 export type FxType = "none" | "shockwave" | "flash" | "aura" | "burst" | "beam" | "magic" | "slash" | "rays" | "heal";
@@ -30,6 +32,7 @@ export interface TokenEntry {
   trigger: "transition" | "manual"; // เล่นหลังทรานซิชัน หรือเล่นด้วยปุ่มเอง (เช่นเปิดตัวศัตรู)
   fx: FxSettings;
   banner?: { enabled: boolean; title: string; subtitle: string }; // แบนเนอร์ชื่อก่อนเปิดตัว (เช่นศัตรู)
+  hiddenScale?: { x: number; y: number }; // ขนาดเดิมของ token ที่ถูกซ่อนไว้ (ซ่อนด้วยการย่อให้เล็กมาก)
 }
 
 // ตั้งค่าเอฟเฟกต์ของ token แต่ละตัว (เล่นหลังทรานซิชันจบ)
