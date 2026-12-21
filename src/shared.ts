@@ -47,7 +47,7 @@ export interface FxSettings {
 }
 
 export interface TokenFx extends Omit<FxSettings, "effect"> {
-  effect: FxType | "dust" | "streak" | "lightning" | "smoke"; // dust/streak/lightning/smoke ใช้ภายในเท่านั้น
+  effect: FxType | "dust" | "streak" | "lightning" | "smoke" | "crack" | "debris" | "impact"; // dust/streak/lightning/smoke ใช้ภายในเท่านั้น
   tokenId: string;
   dir?: number; // ใช้ภายใน (ทิศของเส้นความเร็ว)
   snap?: TokenSnap;

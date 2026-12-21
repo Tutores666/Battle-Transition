@@ -17,14 +17,19 @@ export const hash = (n: number) => {
 // ---------------------------------------------------------------
 //  ท่าทางการปรากฏตัวของ token แต่ละแบบ (คำนวณจากเวลา u = 0..1)
 // ---------------------------------------------------------------
-export interface Geom { c: { x: number; y: number }; size: number; w: number; h: number; kx: number; off: { x: number; y: number }; img: TokenSnap["image"]; dpi: number; gridDpi: number; scale: number; }
+export interface Geom { anchor: { x: number; y: number }; tall: boolean; ground: { x: number; y: number }; body: number; c: { x: number; y: number }; size: number; w: number; h: number; kx: number; off: { x: number; y: number }; img: TokenSnap["image"]; dpi: number; gridDpi: number; scale: number; }
 
 export function geomOf(snap: TokenSnap, dpi: number): Geom {
   const img = snap.image;
   const gridDpi = snap.grid?.dpi || img.width;
   const kx = (dpi / gridDpi) * snap.scale.x;
   const off = snap.grid?.offset ?? { x: img.width / 2, y: img.height / 2 };
+  const w = img.width * kx, h = img.height * (dpi / gridDpi) * snap.scale.y;
+  const tall = h > w * 1.3; // token เต็มตัว (ภาพสูงกว่ากว้างมาก) จุดยึดของ Owlbear จะอยู่ที่เท้า
+  const cc = { x: snap.position.x + (img.width / 2 - off.x) * kx, y: snap.position.y + (img.height / 2 - off.y) * (dpi / gridDpi) * snap.scale.y };
   return {
+    anchor: { ...snap.position }, tall, body: tall ? Math.max(w, h * 0.5) : w,
+    ground: tall ? { x: snap.position.x, y: snap.position.y } : { x: cc.x, y: cc.y + h * 0.42 },
     c: { x: snap.position.x + (img.width / 2 - off.x) * kx, y: snap.position.y + (img.height / 2 - off.y) * (dpi / gridDpi) * snap.scale.y },
     size: img.width * kx, w: img.width * kx, h: img.height * (dpi / gridDpi) * snap.scale.y,
     kx, off, img, dpi, gridDpi, scale: snap.scale.x,
@@ -45,11 +50,12 @@ export function poseFor(kind: EntranceType, u: number, g: Geom, idx: number, rot
     case "pop": {
       const s = Math.max(0.001, easeOutBack(clamp(u / 0.85), 2.4));
       P.sx = P.sy = s;
-      P.rot = rot0 + Math.sin(u * 16) * (1 - u) * 9;
+      P.rot = rot0 + Math.sin(u * 16) * (1 - u) * (g.tall ? 3 : 9);
+      if (g.tall) P.cy = g.c.y + (g.h * (1 - s)) / 2;
       break;
     }
     case "drop": {
-      const H0 = size * 5;
+      const H0 = Math.max(size * 5, g.h * 2.4);
       if (u < 0.5) {
         const f = u / 0.5;
         P.cy = g.c.y - H0 * (1 - f * f);
@@ -78,10 +84,18 @@ export function poseFor(kind: EntranceType, u: number, g: Geom, idx: number, rot
     }
     case "spin": {
       const e = easeOut(u);
-      P.rot = rot0 - 720 * (1 - e);
-      P.cy = g.c.y - Math.sin(Math.PI * u) * size * 0.55;
       const s = Math.max(0.001, easeOutBack(clamp(u / 0.8), 1.3));
-      P.sx = P.sy = s;
+      if (g.tall) {
+        // ตัวสูง: หมุนตัวแบบ 3 มิติ (พลิกซ้าย-ขวา) แทนการหมุนล้ม
+        const th = (1 - e) * Math.PI * 6;
+        P.sx = s * Math.max(0.04, Math.abs(Math.cos(th)));
+        P.sy = s;
+        P.cy = g.c.y + (g.h * (1 - s)) / 2 - Math.sin(Math.PI * u) * size * 0.35;
+      } else {
+        P.rot = rot0 - 720 * (1 - e);
+        P.cy = g.c.y - Math.sin(Math.PI * u) * size * 0.55;
+        P.sx = P.sy = s;
+      }
       break;
     }
     case "rise": {

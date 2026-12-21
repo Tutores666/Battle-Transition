@@ -105,8 +105,9 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
   const base = hexRgb(e.color);
   const hi = mixRgb(base, WHITE, 0.6);
   const [cx, cy] = [view.ox + g.c.x * view.s, view.oy + g.c.y * view.s];
-  const Sz = S(g.size);
-  const fy = cy + S(g.h) * 0.42;
+  const Sz = S(g.size), Bd = S(g.body), Hh = S(g.h);
+  const gx = view.ox + g.ground.x * view.s; // จุดวางเอฟเฟกต์บนพื้น (ของ token เต็มตัวคือตำแหน่งเท้า)
+  const fy = view.oy + g.ground.y * view.s;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -114,21 +115,21 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
   switch (e.kind) {
     case "shockwave": {
       const p0 = clamp(u / 0.25);
-      glow(cx, fy, Sz * 1.1 * m, hi, 0.65 * (1 - p0));
+      glow(gx, fy, Sz * 1.1 * m, hi, 0.65 * (1 - p0));
       for (let i = 0; i < 3; i++) {
         const p = clamp((u - i * 0.12) / 0.78);
         if (p <= 0) continue;
         const rx = Sz * (0.35 + 2.0 * easeOut(p)) * m;
         const a = Math.pow(1 - p, 1.4);
-        ringEllipse(cx, fy, rx, i === 2 ? hi : base, a, Sz * 0.09 * (1 - p) + 2);
+        ringEllipse(gx, fy, rx, i === 2 ? hi : base, a, Sz * 0.09 * (1 - p) + 2);
       }
-      glowEllipse(cx, fy, Sz * (0.8 + 1.4 * easeOut(u)) * m, Sz * 0.3 * m, base, 0.35 * Math.pow(1 - u, 2));
+      glowEllipse(gx, fy, Sz * (0.8 + 1.4 * easeOut(u)) * m, Sz * 0.3 * m, base, 0.35 * Math.pow(1 - u, 2));
       break;
     }
     case "flash": {
-      glow(cx, cy, Sz * (1.2 + 2.2 * u) * m, base, 0.6 * Math.pow(1 - u, 2));
-      glow(cx, cy, Sz * (0.7 + 1.1 * u) * m, WHITE, 0.95 * Math.pow(1 - u, 2.5));
-      const w = Sz * (2 + 5 * easeOut(u)) * m, h = Sz * 0.07 * (1 - u) + 1;
+      glow(cx, cy, Bd * (1.2 + 2.2 * u) * m, base, 0.6 * Math.pow(1 - u, 2));
+      glow(cx, cy, Bd * (0.7 + 1.1 * u) * m, WHITE, 0.95 * Math.pow(1 - u, 2.5));
+      const w = Bd * (2 + 5 * easeOut(u)) * m, h = Bd * 0.07 * (1 - u) + 1;
       const lg = ctx.createLinearGradient(cx - w, 0, cx + w, 0);
       lg.addColorStop(0, rgba(WHITE, 0)); lg.addColorStop(0.5, rgba(WHITE, 0.9 * (1 - u))); lg.addColorStop(1, rgba(WHITE, 0));
       ctx.fillStyle = lg; ctx.fillRect(cx - w, cy - h / 2, w * 2, h);
@@ -136,12 +137,12 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
     }
     case "aura": {
       const env = Math.sin(Math.PI * u);
-      glowEllipse(cx, fy, Sz * 1.5 * m, Sz * 0.5 * m, base, 0.5 * env);
-      ringEllipse(cx, fy, Sz * (0.95 + 0.06 * Math.sin(u * 16)) * m, hi, 0.8 * env, Sz * 0.03 + 1);
+      glowEllipse(gx, fy, Sz * 1.5 * m, Sz * 0.5 * m, base, 0.5 * env);
+      ringEllipse(gx, fy, Sz * (0.95 + 0.06 * Math.sin(u * 16)) * m, hi, 0.8 * env, Sz * 0.03 + 1);
       for (let k = 0; k < 28; k++) {
         const q = (u * 1.7 + hash(k) * 1.3) % 1;
-        const x = cx + (hash(k + 40) - 0.5) * Sz * 1.1 * m + Math.sin(q * 7 + k) * Sz * 0.06;
-        const y = fy - q * Sz * 1.7 * m;
+        const x = gx + (hash(k + 40) - 0.5) * Sz * 1.1 * m + Math.sin(q * 7 + k) * Sz * 0.06;
+        const y = fy - q * Math.max(Sz * 1.7, Hh * 1.05) * m;
         const a = Math.sin(Math.PI * q) * env;
         glow(x, y, Sz * (0.05 + 0.07 * hash(k + 9)) * m * (1 - q * 0.4), k % 3 ? base : hi, a * 0.9);
       }
@@ -151,17 +152,17 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       const N = 40;
       for (let k = 0; k < N; k++) {
         const a = hash(k) * TAU;
-        const v = Sz * (1.2 + hash(k + 7) * 2.2) * m;
+        const v = Bd * (1.2 + hash(k + 7) * 2.2) * m;
         const tt = u * 0.9;
-        const pos = (t: number) => ({ x: cx + Math.cos(a) * v * t, y: cy + Math.sin(a) * v * t + Sz * 2.4 * t * t });
+        const pos = (t: number) => ({ x: cx + Math.cos(a) * v * t, y: cy + Math.sin(a) * v * t + Bd * 2.4 * t * t });
         const p1 = pos(tt), p2 = pos(Math.max(0, tt - 0.07));
         const al = Math.pow(1 - u, 1.2);
         ctx.strokeStyle = rgba(k % 2 ? hi : base, al * 0.85);
-        ctx.lineWidth = Sz * 0.03 * (1 - 0.6 * u) + 1;
+        ctx.lineWidth = Bd * 0.03 * (1 - 0.6 * u) + 1;
         ctx.beginPath(); ctx.moveTo(p2.x, p2.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-        glow(p1.x, p1.y, Sz * 0.07 * m * (1 - u * 0.5), k % 2 ? WHITE : hi, al);
+        glow(p1.x, p1.y, Bd * 0.07 * m * (1 - u * 0.5), k % 2 ? WHITE : hi, al);
       }
-      glow(cx, cy, Sz * (0.5 + 1.2 * u) * m, hi, 0.5 * Math.pow(1 - u, 2));
+      glow(cx, cy, Bd * (0.5 + 1.2 * u) * m, hi, 0.5 * Math.pow(1 - u, 2));
       break;
     }
     case "beam": {
@@ -182,10 +183,10 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       ctx.globalAlpha = 1;
       for (let k = 0; k < 20; k++) {
         const q = (u * 2 + hash(k) * 1.4) % 1;
-        glow(cx + (hash(k + 3) - 0.5) * w * 1.6, fy - q * Sz * 4, Sz * 0.05 * m, hi, Math.sin(Math.PI * q) * env);
+        glow(cx + (hash(k + 3) - 0.5) * w * 1.6, fy - q * Math.max(Sz * 4, Hh * 1.8), Sz * 0.05 * m, hi, Math.sin(Math.PI * q) * env);
       }
-      glowEllipse(cx, fy, Sz * (1.1 + 0.9 * u) * m, Sz * 0.38 * m, hi, 0.8 * env);
-      ringEllipse(cx, fy, Sz * (0.6 + 2 * easeOut(u)) * m, WHITE, 0.8 * (1 - u), Sz * 0.05 * (1 - u) + 1);
+      glowEllipse(gx, fy, Sz * (1.1 + 0.9 * u) * m, Sz * 0.38 * m, hi, 0.8 * env);
+      ringEllipse(gx, fy, Sz * (0.6 + 2 * easeOut(u)) * m, WHITE, 0.8 * (1 - u), Sz * 0.05 * (1 - u) + 1);
       void top;
       break;
     }
@@ -194,15 +195,15 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       const grow = 0.45 + 0.55 * easeOut(Math.min(1, u / 0.35));
       const R = Sz * 1.35 * m * grow;
       const lw = Sz * 0.022 + 1;
-      glowEllipse(cx, fy, R * 1.25, R * 0.5, base, 0.55 * env);
+      glowEllipse(gx, fy, R * 1.25, R * 0.5, base, 0.55 * env);
       // วงนอกกับวงในสวนทางกัน มีลายขีดวิ่ง
-      ringEllipse(cx, fy, R, base, env, lw);
-      ringEllipse(cx, fy, R * 1.07, hi, env * 0.8, lw * 0.5);
-      ringEllipse(cx, fy, R * 0.78, hi, env * 0.9, lw * 0.8, 0, [R * 0.18, R * 0.1], -u * R * 2.4);
-      ringEllipse(cx, fy, R * 0.52, base, env * 0.9, lw * 0.7, 0, [R * 0.08, R * 0.08], u * R * 2);
+      ringEllipse(gx, fy, R, base, env, lw);
+      ringEllipse(gx, fy, R * 1.07, hi, env * 0.8, lw * 0.5);
+      ringEllipse(gx, fy, R * 0.78, hi, env * 0.9, lw * 0.8, 0, [R * 0.18, R * 0.1], -u * R * 2.4);
+      ringEllipse(gx, fy, R * 0.52, base, env * 0.9, lw * 0.7, 0, [R * 0.08, R * 0.08], u * R * 2);
       // รูปดาวหกแฉก + ลายสัญลักษณ์ หมุนบนพื้น
       ctx.save();
-      ctx.translate(cx, fy); ctx.scale(1, 0.38);
+      ctx.translate(gx, fy); ctx.scale(1, 0.38);
       ctx.rotate(u * 2.2);
       for (let tri = 0; tri < 2; tri++) {
         ctx.beginPath();
@@ -224,16 +225,16 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       }
       ctx.restore();
       // แสงพุ่งขึ้นจากวง
-      for (let k = 0; k < 8; k++) glowEllipse(cx, fy - k * Sz * 0.28, R * 0.5, R * 0.2, hi, 0.13 * env * (1 - k / 8));
+      for (let k = 0; k < 8; k++) glowEllipse(cx, fy - k * Math.max(Sz * 0.28, Hh * 0.14), R * 0.5, R * 0.2, hi, 0.13 * env * (1 - k / 8));
       for (let k = 0; k < 22; k++) {
         const q = (u * 1.6 + hash(k) * 1.2) % 1;
         const a = hash(k + 5) * TAU, rr = hash(k + 11) * R * 0.7;
-        glow(cx + Math.cos(a) * rr, fy + Math.sin(a) * rr * 0.38 - q * Sz * 2, Sz * 0.045, k % 2 ? WHITE : hi, Math.sin(Math.PI * q) * env);
+        glow(gx + Math.cos(a) * rr, fy + Math.sin(a) * rr * 0.38 - q * Math.max(Sz * 2, Hh * 1.2), Sz * 0.045, k % 2 ? WHITE : hi, Math.sin(Math.PI * q) * env);
       }
       break;
     }
     case "slash": {
-      const L = Sz * 2.6 * m;
+      const L = Bd * 2.6 * m;
       [-38, 30, -85].forEach((deg, i) => {
         const p = clamp((u - i * 0.13) / 0.4);
         if (p <= 0 || p >= 1) return;
@@ -245,7 +246,7 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
         const nx = -Math.sin(a), ny = Math.cos(a);
         const bend = L * 0.1;
         ctx.setLineDash([L * 1.2 * reveal, L * 3]);
-        for (const [w, col, al] of [[Sz * 0.16, base, 0.35], [Sz * 0.07, base, 0.9], [Sz * 0.03, WHITE, 1]] as [number, RGB, number][]) {
+        for (const [w, col, al] of [[Bd * 0.16, base, 0.35], [Bd * 0.07, base, 0.9], [Bd * 0.03, WHITE, 1]] as [number, RGB, number][]) {
           ctx.strokeStyle = rgba(col, al * fade);
           ctx.lineWidth = w * (1 - 0.5 * p);
           ctx.beginPath(); ctx.moveTo(x0, y0);
@@ -253,7 +254,7 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
           ctx.stroke();
         }
         ctx.setLineDash([]);
-        glow(lerp(x0, x1, reveal), lerp(y0, y1, reveal), Sz * 0.3, hi, 0.7 * fade);
+        glow(lerp(x0, x1, reveal), lerp(y0, y1, reveal), Bd * 0.3, hi, 0.7 * fade);
       });
       break;
     }
@@ -262,9 +263,9 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       const N = 16;
       for (let k = 0; k < N; k++) {
         const a = (k / N) * TAU + u * 0.5;
-        const L = Sz * (1.2 + 3.2 * easeOut(u)) * m * (k % 2 ? 0.75 : 1);
+        const L = Bd * (1.2 + 3.2 * easeOut(u)) * m * (k % 2 ? 0.75 : 1);
         const wdt = (k % 2 ? 0.035 : 0.06);
-        const gr = ctx.createRadialGradient(cx, cy, Sz * 0.3, cx, cy, L);
+        const gr = ctx.createRadialGradient(cx, cy, Bd * 0.3, cx, cy, L);
         gr.addColorStop(0, rgba(k % 2 ? WHITE : base, 0.75 * env)); gr.addColorStop(1, rgba(base, 0));
         ctx.fillStyle = gr;
         ctx.beginPath();
@@ -273,16 +274,16 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
         ctx.lineTo(cx + Math.cos(a + wdt) * L, cy + Math.sin(a + wdt) * L);
         ctx.closePath(); ctx.fill();
       }
-      glow(cx, cy, Sz * 1.4 * m, hi, 0.5 * env);
+      glow(cx, cy, Bd * 1.4 * m, hi, 0.5 * env);
       break;
     }
     case "heal": {
       const env = Math.sin(Math.PI * u);
-      glowEllipse(cx, fy, Sz * 1.2 * m, Sz * 0.4 * m, base, 0.4 * env);
+      glowEllipse(gx, fy, Sz * 1.2 * m, Sz * 0.4 * m, base, 0.4 * env);
       for (let k = 0; k < 22; k++) {
         const q = (u * 1.4 + hash(k) * 1.2) % 1;
-        const x = cx + (hash(k + 30) - 0.5) * Sz * 1.3 * m + Math.sin(q * 6 + k) * Sz * 0.07;
-        const y = fy + Sz * 0.1 - q * Sz * 1.9 * m;
+        const x = gx + (hash(k + 30) - 0.5) * Sz * 1.3 * m + Math.sin(q * 6 + k) * Sz * 0.07;
+        const y = fy + Sz * 0.1 - q * Math.max(Sz * 1.9, Hh * 1.15) * m;
         const a = Math.sin(Math.PI * q) * env;
         glow(x, y, Sz * 0.12 * m, base, a * 0.7);
         ctx.fillStyle = rgba(WHITE, a);
@@ -295,7 +296,7 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       for (let k = 0; k < 14; k++) {
         const side = k < 7 ? -1 : 1;
         const sp = 0.4 + hash(k + 20) * 0.8;
-        const x = cx + side * Sz * (0.25 + 1.1 * easeOut(u)) * sp;
+        const x = gx + side * Sz * (0.25 + 1.1 * easeOut(u)) * sp;
         const y = fy - Math.sin(Math.PI * u) * Sz * 0.12 * hash(k);
         const r = Sz * (0.14 + 0.3 * u) * (0.7 + hash(k + 9) * 0.6);
         glow(x, y, r, [205, 190, 160], 0.55 * (1 - u));
@@ -318,50 +319,99 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
     case "lightning": {
       const vis = u > 0.4 ? 0 : (u < 0.12 ? 1 : 0.55 + 0.45 * Math.sin(u * 110)) * (1 - clamp((u - 0.24) / 0.16));
       if (vis > 0.01) {
-        const sx = cx + (hash(e.seed) - 0.5) * Sz * 1.4;
+        const sx = cx + (hash(e.seed) - 0.5) * Bd * 1.4;
+        const ty = g.tall ? cy - Hh * 0.2 : cy;
         const pts: { x: number; y: number }[] = [{ x: sx, y: -20 }];
         const N = 14;
         for (let i = 1; i < N; i++) {
           const f = i / N;
-          pts.push({ x: lerp(sx, cx, f) + (hash(e.seed + i * 3) - 0.5) * Sz * 0.8 * (1 - f * 0.7), y: lerp(-20, cy, f) });
+          pts.push({ x: lerp(sx, cx, f) + (hash(e.seed + i * 3) - 0.5) * Bd * 0.8 * (1 - f * 0.7), y: lerp(-20, ty, f) });
         }
-        pts.push({ x: cx, y: cy });
+        pts.push({ x: cx, y: ty });
         const stroke = (w: number, col: RGB, al: number) => {
           ctx.strokeStyle = rgba(col, al * vis); ctx.lineWidth = w;
           ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
         };
-        stroke(Sz * 0.3, base, 0.25); stroke(Sz * 0.12, base, 0.7); stroke(Sz * 0.045, WHITE, 1);
+        stroke(Bd * 0.3, base, 0.25); stroke(Bd * 0.12, base, 0.7); stroke(Bd * 0.045, WHITE, 1);
         // กิ่งแตก
         for (let b = 0; b < 4; b++) {
           const p0 = pts[3 + b * 2];
-          const dx = (hash(e.seed + b * 11) - 0.5) * Sz * 1.8, dy = Sz * (0.6 + hash(e.seed + b) * 0.8);
-          ctx.strokeStyle = rgba(hi, 0.9 * vis); ctx.lineWidth = Sz * 0.03;
+          const dx = (hash(e.seed + b * 11) - 0.5) * Bd * 1.8, dy = Bd * (0.6 + hash(e.seed + b) * 0.8);
+          ctx.strokeStyle = rgba(hi, 0.9 * vis); ctx.lineWidth = Bd * 0.03;
           ctx.beginPath(); ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p0.x + dx * 0.5, p0.y + dy * 0.5 + (hash(b) - 0.5) * Sz * 0.2);
+          ctx.lineTo(p0.x + dx * 0.5, p0.y + dy * 0.5 + (hash(b) - 0.5) * Bd * 0.2);
           ctx.lineTo(p0.x + dx, p0.y + dy); ctx.stroke();
         }
       }
       if (u > 0.1) {
         const k = clamp((u - 0.1) / 0.6);
-        glow(cx, cy, Sz * (1.2 + 2.6 * k) * m, WHITE, 0.55 * Math.pow(1 - k, 2));
-        glow(cx, cy, Sz * (1.6 + 3.0 * k) * m, base, 0.5 * Math.pow(1 - k, 2));
-        ringEllipse(cx, fy, Sz * (0.4 + 2.2 * easeOut(k)) * m, hi, (1 - k) * 0.9, Sz * 0.08 * (1 - k) + 1);
+        glow(cx, cy, Bd * (1.2 + 2.6 * k) * m, WHITE, 0.55 * Math.pow(1 - k, 2));
+        glow(cx, cy, Bd * (1.6 + 3.0 * k) * m, base, 0.5 * Math.pow(1 - k, 2));
+        ringEllipse(gx, fy, Bd * (0.4 + 2.2 * easeOut(k)) * m, hi, (1 - k) * 0.9, Bd * 0.08 * (1 - k) + 1);
       }
       break;
     }
     case "smoke": {
       ctx.globalCompositeOperation = "source-over";
       const env = Math.sin(Math.PI * clamp(u * 1.05));
-      glowEllipse(cx, fy, Sz * 1.7 * m, Sz * 0.55 * m, [34, 28, 46], 0.7 * env);
+      glowEllipse(gx, fy, Sz * 1.7 * m, Sz * 0.55 * m, [34, 28, 46], 0.7 * env);
       for (let k = 0; k < 22; k++) {
         const bx = (hash(k) - 0.5) * Sz * 1.4 * m;
         const rise = 0.5 + hash(k + 3) * 1.0;
         const sc = 0.7 + hash(k + 9) * 0.7;
-        const x = cx + bx + Math.sin(u * 5 + k) * Sz * 0.1;
-        const y = fy - u * Sz * rise * m;
+        const x = gx + bx + Math.sin(u * 5 + k) * Sz * 0.1;
+        const y = fy - u * Math.max(Sz, Hh * 0.6) * rise * m;
         const r = Sz * (0.3 + 0.6 * u) * sc * m;
         glow(x, y, r, k % 3 ? [43, 36, 51] : [74, 63, 90], 0.55 * env);
       }
+      break;
+    }
+    case "crack": { // รอยแตกบนพื้นตอนกระแทก
+      ctx.globalCompositeOperation = "source-over";
+      const grow = easeOut(clamp(u / 0.25)), fade = 1 - clamp((u - 0.55) / 0.45);
+      ctx.save();
+      ctx.translate(gx, fy); ctx.scale(1, 0.38);
+      for (let k = 0; k < 11; k++) {
+        const L = Sz * (0.7 + hash(e.seed + k + 30) * 1.2) * m * grow;
+        let x = 0, y = 0, ang = hash(e.seed + k) * TAU;
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        for (let i = 1; i <= 5; i++) { ang += (hash(e.seed + k * 7 + i) - 0.5) * 0.9; x += Math.cos(ang) * L / 5; y += Math.sin(ang) * L / 5; ctx.lineTo(x, y); }
+        ctx.strokeStyle = `rgba(20,14,10,${0.8 * fade})`; ctx.lineWidth = Sz * 0.04 + 1; ctx.stroke();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = rgba(base, 0.55 * fade * (1 - clamp((u - 0.3) / 0.4))); ctx.lineWidth = Sz * 0.014 + 1; ctx.stroke();
+        ctx.globalCompositeOperation = "source-over";
+      }
+      ctx.restore();
+      break;
+    }
+    case "debris": { // เศษหินกระเด็น
+      ctx.globalCompositeOperation = "source-over";
+      const al = 1 - clamp((u - 0.6) / 0.4);
+      for (let k = 0; k < 18; k++) {
+        const a = -Math.PI / 2 + (hash(k) - 0.5) * 2.3;
+        const v = Sz * (1.2 + hash(k + 9) * 1.7) * m;
+        const x = gx + Math.cos(a) * v * u, y = fy + Math.sin(a) * v * u + Sz * 3.6 * u * u;
+        const r = Sz * (0.035 + hash(k + 4) * 0.055);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(hash(k + 2) * TAU + u * 9 * (hash(k) - 0.5));
+        ctx.fillStyle = rgba(k % 3 ? [96, 82, 66] : [146, 130, 110], al);
+        ctx.beginPath(); ctx.moveTo(-r, r * 0.6); ctx.lineTo(r * 1.1, 0); ctx.lineTo(-r * 0.3, -r); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      break;
+    }
+    case "impact": { // เส้นพุ่งออกแบบอนิเมะ ตอนกระแทก
+      const a = 1 - u;
+      ctx.globalCompositeOperation = "source-over";
+      for (let k = 0; k < 32; k++) {
+        const ang = hash(k) * TAU;
+        const r0 = Bd * (0.4 + hash(k + 3) * 0.25) * m * (1 + u * 1.4);
+        const r1 = r0 + Bd * (0.5 + hash(k + 8) * 1.4) * m * (1 - u * 0.3);
+        ctx.strokeStyle = rgba(WHITE, 0.92 * a);
+        ctx.lineWidth = 1 + hash(k + 1) * 3 * a;
+        ctx.beginPath(); ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0); ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1); ctx.stroke();
+      }
+      ctx.globalCompositeOperation = "lighter";
+      glow(cx, cy, Bd * 0.9 * m, WHITE, 0.45 * a);
       break;
     }
   }
@@ -391,8 +441,8 @@ function drawToken(job: Job, p: Pose, alpha: number, glowC: RGB | null, glowBlur
 
 function drawShadow(job: Job, p: Pose) {
   const g = job.g;
-  const fx = view.ox + g.c.x * view.s, fy = view.oy + (g.c.y + g.h * 0.46) * view.s;
-  const height = clamp((g.c.y - p.cy) / (g.size * 3));
+  const fx = view.ox + g.ground.x * view.s, fy = view.oy + g.ground.y * view.s;
+  const height = clamp((g.c.y - p.cy) / (Math.max(g.size, g.h * 0.7) * 3));
   const rx = S(g.w) * 0.46 * (1 - 0.45 * height) * Math.min(1, Math.max(p.sx, 0));
   if (rx < 1) return;
   ctx.save();
@@ -407,6 +457,23 @@ function drawShadow(job: Job, p: Pose) {
 function frame(now: number): boolean {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
+  // หรี่แสงรอบๆ เล็กน้อยให้เอฟเฟกต์เด่นขึ้น (เหมือนสปอตไลต์)
+  {
+    let dim = 0, sx = 0, sy = 0, n = 0;
+    for (const j of jobs) {
+      const s0 = j.start - 60, e0 = j.end;
+      if (now >= s0 && now <= e0) {
+        dim = Math.max(dim, clamp((now - s0) / 180) * clamp((e0 - now) / 350));
+        sx += view.ox + j.g.c.x * view.s; sy += view.oy + j.g.c.y * view.s; n++;
+      }
+    }
+    if (dim > 0.01 && n) {
+      const gxv = sx / n, gyv = sy / n;
+      const rg = ctx.createRadialGradient(gxv, gyv, S(150), gxv, gyv, Math.hypot(W, H) * 0.75);
+      rg.addColorStop(0, `rgba(0,0,0,${0.06 * dim})`); rg.addColorStop(1, `rgba(0,0,0,${0.4 * dim})`);
+      ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+    }
+  }
   // สั่นเบาๆ ตอนกระแทก
   let amp = 0;
   for (const ev of shakeEv) { const dt = (now - ev.t) / 1000; if (dt >= 0 && dt < 0.5) amp += ev.amp * Math.exp(-dt * 9); }
@@ -496,6 +563,8 @@ async function refreshView() {
 }
 
 function demoSnap(idx: number): TokenSnap {
+  const tall = new URLSearchParams(location.search).get("tall") === "1";
+  if (tall) return demoTall(idx);
   const c = document.createElement("canvas");
   c.width = 300; c.height = 300;
   const g = c.getContext("2d")!;
@@ -509,6 +578,23 @@ function demoSnap(idx: number): TokenSnap {
     image: { width: 300, height: 300, mime: "image/png", url: custom || c.toDataURL() },
     grid: { dpi: 300, offset: { x: 150, y: 150 } },
     position: { x: W / 2 + (idx - 1) * 260, y: H / 2 }, scale: { x: 1, y: 1 }, rotation: 0, layer: "CHARACTER",
+  };
+}
+
+// token เต็มตัวสำหรับทดสอบ: ภาพสูง จุดยึดอยู่ที่เท้า (เหมือนที่ Owlbear ตั้งให้)
+function demoTall(idx: number): TokenSnap {
+  const c = document.createElement("canvas");
+  c.width = 300; c.height = 600;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#2c4a86"; g.beginPath(); g.moveTo(80, 210); g.lineTo(220, 210); g.lineTo(250, 560); g.lineTo(50, 560); g.closePath(); g.fill();
+  g.fillStyle = "#e9c8a2"; g.beginPath(); g.arc(150, 130, 58, 0, TAU); g.fill();
+  g.fillStyle = "#5a3b22"; g.beginPath(); g.arc(150, 112, 62, Math.PI, 0); g.fill();
+  g.fillStyle = "#c93a4a"; g.fillRect(60, 300, 180, 26);
+  g.fillStyle = "#1c2c55"; g.fillRect(95, 560, 45, 30); g.fillRect(165, 560, 45, 30);
+  return {
+    image: { width: 300, height: 600, mime: "image/png", url: c.toDataURL() },
+    grid: { dpi: 300, offset: { x: 150, y: 450 } },
+    position: { x: W / 2 + (idx - 1) * 300, y: H * 0.72 }, scale: { x: 1, y: 1 }, rotation: 0, layer: "CHARACTER",
   };
 }
 
@@ -548,14 +634,17 @@ async function run() {
     const D = delay;
     switch (fx.entrance) {
       case "pop": add("shockwave", D + entDur * 0.15, 0.7, 0.8); break;
-      case "drop": add("dust", D + entDur * 0.5, 0.8); add("shockwave", D + entDur * 0.5, 0.7, 0.9); break;
+      case "drop":
+        add("dust", D + entDur * 0.5, 0.8); add("shockwave", D + entDur * 0.5, 0.7, 0.9);
+        add("crack", D + entDur * 0.5, 1.1); add("debris", D + entDur * 0.5, 0.9); add("impact", D + entDur * 0.5, 0.24, 1.0);
+        break;
       case "slide": add("streak", D, 0.5, 1, idx % 2 === 0 ? -1 : 1); add("dust", D + entDur * 0.62, 0.7); break;
-      case "rise": add("magic", D, 1.5, 1); break;
-      case "warp": add("flash", D + entDur * 0.28, 0.5, 1.5); add("shockwave", D + entDur * 0.3, 0.7, 1); break;
+      case "rise": add("magic", D, 1.5, 1); add("crack", D + entDur * 0.1, 1.2, 0.9); add("debris", D + entDur * 0.5, 0.9, 0.8); break;
+      case "warp": add("flash", D + entDur * 0.28, 0.5, 1.5); add("shockwave", D + entDur * 0.3, 0.7, 1); add("impact", D + entDur * 0.3, 0.22, 1.1); break;
       case "spin": add("aura", D, 0.9, 1); break;
-      case "lightning": add("lightning", D, 1.0, 1); add("shockwave", D + entDur * 0.13, 0.8, 1.1); break;
+      case "lightning": add("lightning", D, 1.0, 1); add("shockwave", D + entDur * 0.13, 0.8, 1.1); add("crack", D + entDur * 0.13, 1.0, 0.8); add("impact", D + entDur * 0.13, 0.22, 1.0); break;
       case "smoke": add("smoke", D, 1.5, 1); break;
-      case "beamin": add("beam", D, 1.0, 1); add("shockwave", D + entDur * 0.3, 0.8, 1); break;
+      case "beamin": add("beam", D, 1.0, 1); add("shockwave", D + entDur * 0.3, 0.8, 1); add("impact", D + entDur * 0.3, 0.22, 1.0); break;
     }
     if (fx.effect && fx.effect !== "none") add(fx.effect, D, fx.duration || 1.2);
     const endAt = Math.max(D + entDur + 200, ...effs.map((e) => e.start + e.dur));
