@@ -251,6 +251,19 @@ async function playTokens(trigger: "transition" | "manual" | "all", only?: strin
   OBR.broadcast.sendMessage(CH_PLAY, payload, { destination: "ALL" });
 }
 
+// แสดงเครื่องหมายตำแหน่งที่ระบบใช้วางเอฟเฟกต์ (เห็นเฉพาะ GM) ไว้ปรับให้ตรงกับ token
+async function showMarker(t: TokenEntry) {
+  const snap = (await snapshotTokens([t.tokenId])).get(t.tokenId);
+  if (!snap) return toast("หา token ไม่เจอบนแมพ");
+  if (t.hiddenScale) snap.scale = { ...t.hiddenScale };
+  else if (snap.scale.x < 0.01) snap.scale = { x: 1, y: 1 };
+  const item: TokenFx = {
+    tokenId: t.tokenId, effect: "marker", entrance: "none", color: t.fx.color, duration: 3.2, delay: 0, size: 1,
+    kind: t.fx.kind, groundY: t.fx.groundY, snap,
+  };
+  OBR.broadcast.sendMessage(CH_FX, [item], { destination: "LOCAL" });
+}
+
 async function addTokens() {
   const sel = await OBR.player.getSelection();
   if (!sel || sel.length === 0) return toast("เลือก token บนแมพก่อน (เลือกได้หลายตัว เช่นศัตรูทั้งกลุ่ม)");
@@ -338,6 +351,15 @@ function renderFx() {
     trigField.style.gridColumn = "1 / -1";
     const entField = field("การปรากฏตัวของ token", mkSel<EntranceType>(ENT_LABELS, fx.entrance || "pop", (v) => (fx.entrance = v)));
     entField.style.gridColumn = "1 / -1";
+    // ชนิดรูป + ตำแหน่งพื้น (เท้า) ปรับให้เอฟเฟกต์พื้นตรงกับ token แต่ละตัว
+    const kindField = field("ชนิดรูป token", mkSel<"auto" | "normal" | "full">(
+      { auto: "อัตโนมัติ", normal: "ทั่วไป (กลมๆ/ครึ่งตัว)", full: "เต็มตัว (ยืนบนพื้น)" }, fx.kind || "auto", (v) => (fx.kind = v)));
+    kindField.style.gridColumn = "1 / -1";
+    const markBtn = document.createElement("button");
+    markBtn.className = "small";
+    markBtn.textContent = "แสดงตำแหน่งบนแมพ (เห็นเฉพาะฉัน)";
+    markBtn.style.gridColumn = "1 / -1";
+    markBtn.onclick = () => showMarker(t);
     const shakeBox = document.createElement("label");
     shakeBox.className = "check";
     shakeBox.style.margin = "2px 0 0";
@@ -381,9 +403,15 @@ function renderFx() {
       wrap.append(r, out);
       return wrap;
     };
+    const defG = fx.kind === "full" ? 0.46 : fx.kind === "normal" ? 0.42 : 0.44;
+    const groundField = field("ตำแหน่งพื้น/เท้า (ลงจากกลางรูป)", range(0.1, 0.62, 0.01, fx.groundY ?? defG, (v) => (fx.groundY = v), " ของความสูง"));
+    groundField.style.gridColumn = "1 / -1";
     grid.append(
       trigField,
       entField,
+      kindField,
+      groundField,
+      markBtn,
       shakeBox,
       banBox,
       field("เอฟเฟกต์รอบ token", mkSel<FxType>(FX_LABELS, fx.effect, (v) => (fx.effect = v))),

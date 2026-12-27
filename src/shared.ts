@@ -40,6 +40,8 @@ export interface FxSettings {
   effect: FxType;
   entrance?: EntranceType;
   shake?: boolean; // สั่นหน้าจอ (เฉพาะเครื่องตัวเอง) ตอนกระแทก
+  kind?: "auto" | "normal" | "full"; // ชนิดรูป token: อัตโนมัติ / ทั่วไป / เต็มตัว
+  groundY?: number; // ตำแหน่งพื้น (เท้า) เป็นสัดส่วนความสูงรูป นับจากกึ่งกลางลงมา
   color: string;
   duration: number; // วินาที
   delay: number; // วินาที หลังทรานซิชันจบ
@@ -47,7 +49,7 @@ export interface FxSettings {
 }
 
 export interface TokenFx extends Omit<FxSettings, "effect"> {
-  effect: FxType | "dust" | "streak" | "lightning" | "smoke" | "crack" | "debris" | "impact"; // dust/streak/lightning/smoke ใช้ภายในเท่านั้น
+  effect: FxType | "dust" | "streak" | "lightning" | "smoke" | "crack" | "debris" | "impact" | "marker"; // dust/streak/lightning/smoke ใช้ภายในเท่านั้น
   tokenId: string;
   dir?: number; // ใช้ภายใน (ทิศของเส้นความเร็ว)
   snap?: TokenSnap;

@@ -36,15 +36,18 @@ function glowEllipse(x: number, y: number, rx: number, ry: number, c: RGB, a: nu
   glow(0, 0, rx, c, a);
   ctx.restore();
 }
-function ringEllipse(x: number, y: number, rx: number, c: RGB, a: number, lw: number, rot = 0, dash?: number[], dashOff = 0) {
+function ringEllipse(x: number, y: number, rx: number, c: RGB, a: number, lw: number, rot = 0, dash?: number[], dashOff = 0, half?: "back" | "front") {
   if (a <= 0.004 || rx <= 0.5) return;
+  // half: วาดเฉพาะครึ่งวงด้านหลัง (ครึ่งบน) หรือด้านหน้า (ครึ่งล่าง) เพื่อให้ token ยืนอยู่ "ในวง"
+  const a0 = half === "back" ? Math.PI : half === "front" ? 0 : rot;
+  const a1 = half === "back" ? TAU : half === "front" ? Math.PI : rot + TAU;
   ctx.save();
   ctx.translate(x, y); ctx.scale(1, 0.38);
   if (dash) { ctx.setLineDash(dash); ctx.lineDashOffset = dashOff; }
-  for (const [k, w, col, al] of [[3, lw * 3.2, c, a * 0.22], [1, lw, c, a * 0.95], [2, lw * 0.35, WHITE, a * 0.9]] as [number, number, RGB, number][]) {
+  for (const [w, col, al] of [[lw * 3.2, c, a * 0.22], [lw, c, a * 0.95], [lw * 0.35, WHITE, a * 0.9]] as [number, RGB, number][]) {
     ctx.strokeStyle = rgba(col, al);
-    ctx.lineWidth = w / (0.38 * 0.5 + 0.5) / (k === 0 ? 1 : 1);
-    ctx.beginPath(); ctx.arc(0, 0, rx, rot, rot + TAU); ctx.stroke();
+    ctx.lineWidth = w / 0.69;
+    ctx.beginPath(); ctx.arc(0, 0, rx, a0, a1); ctx.stroke();
   }
   ctx.restore();
 }
@@ -96,11 +99,14 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 }
 
 // ---------- เอฟเฟกต์ ----------
-const BACK: Kind[] = ["magic", "rays", "beam", "smoke"];
+// อยู่หลัง token ทั้งหมด: วงเวท รัศมีแสง ควัน รอยแตกบนพื้น เส้นความเร็ว
+const BACK: Kind[] = ["magic", "rays", "smoke", "crack", "streak"];
+// แยกสองชั้น: ครึ่งวงด้านหลัง/พื้นเรืองแสงอยู่หลัง token ส่วนครึ่งวงด้านหน้า/ประกายอยู่หน้า
+const MIXED: Kind[] = ["shockwave", "aura", "heal", "lightning", "beam"];
 
 function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
-  const isBack = BACK.includes(e.kind);
-  if ((layer === "back") !== isBack) return;
+  if (!MIXED.includes(e.kind) && (layer === "back") !== BACK.includes(e.kind)) return;
+  const B = layer === "back", F = layer === "front";
   const g = job.g, m = e.m;
   const base = hexRgb(e.color);
   const hi = mixRgb(base, WHITE, 0.6);
@@ -115,15 +121,17 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
   switch (e.kind) {
     case "shockwave": {
       const p0 = clamp(u / 0.25);
-      glow(gx, fy, Sz * 1.1 * m, hi, 0.65 * (1 - p0));
+      if (B) {
+        glow(gx, fy, Sz * 1.1 * m, hi, 0.65 * (1 - p0));
+        glowEllipse(gx, fy, Sz * (0.8 + 1.4 * easeOut(u)) * m, Sz * 0.3 * m, base, 0.35 * Math.pow(1 - u, 2));
+      }
       for (let i = 0; i < 3; i++) {
         const p = clamp((u - i * 0.12) / 0.78);
         if (p <= 0) continue;
         const rx = Sz * (0.35 + 2.0 * easeOut(p)) * m;
         const a = Math.pow(1 - p, 1.4);
-        ringEllipse(gx, fy, rx, i === 2 ? hi : base, a, Sz * 0.09 * (1 - p) + 2);
+        ringEllipse(gx, fy, rx, i === 2 ? hi : base, a, Sz * 0.09 * (1 - p) + 2, 0, undefined, 0, B ? "back" : "front");
       }
-      glowEllipse(gx, fy, Sz * (0.8 + 1.4 * easeOut(u)) * m, Sz * 0.3 * m, base, 0.35 * Math.pow(1 - u, 2));
       break;
     }
     case "flash": {
@@ -137,14 +145,19 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
     }
     case "aura": {
       const env = Math.sin(Math.PI * u);
-      glowEllipse(gx, fy, Sz * 1.5 * m, Sz * 0.5 * m, base, 0.5 * env);
-      ringEllipse(gx, fy, Sz * (0.95 + 0.06 * Math.sin(u * 16)) * m, hi, 0.8 * env, Sz * 0.03 + 1);
-      for (let k = 0; k < 28; k++) {
-        const q = (u * 1.7 + hash(k) * 1.3) % 1;
-        const x = gx + (hash(k + 40) - 0.5) * Sz * 1.1 * m + Math.sin(q * 7 + k) * Sz * 0.06;
-        const y = fy - q * Math.max(Sz * 1.7, Hh * 1.05) * m;
-        const a = Math.sin(Math.PI * q) * env;
-        glow(x, y, Sz * (0.05 + 0.07 * hash(k + 9)) * m * (1 - q * 0.4), k % 3 ? base : hi, a * 0.9);
+      const rr = Sz * (0.95 + 0.06 * Math.sin(u * 16)) * m;
+      if (B) {
+        glowEllipse(gx, fy, Sz * 1.5 * m, Sz * 0.5 * m, base, 0.5 * env);
+        ringEllipse(gx, fy, rr, hi, 0.8 * env, Sz * 0.03 + 1, 0, undefined, 0, "back");
+      } else {
+        ringEllipse(gx, fy, rr, hi, 0.8 * env, Sz * 0.03 + 1, 0, undefined, 0, "front");
+        for (let k = 0; k < 28; k++) {
+          const q = (u * 1.7 + hash(k) * 1.3) % 1;
+          const x = gx + (hash(k + 40) - 0.5) * Sz * 1.1 * m + Math.sin(q * 7 + k) * Sz * 0.06;
+          const y = fy - q * Math.max(Sz * 1.7, Hh * 1.05) * m;
+          const a = Math.sin(Math.PI * q) * env;
+          glow(x, y, Sz * (0.05 + 0.07 * hash(k + 9)) * m * (1 - q * 0.4), k % 3 ? base : hi, a * 0.9);
+        }
       }
       break;
     }
@@ -166,9 +179,9 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       break;
     }
     case "beam": {
-      const top = -Sz * 12;
       const w = Sz * 0.62 * m * (1 - 0.35 * u);
       const env = Math.pow(1 - u, 1.3) * Math.min(1, u * 9);
+      if (B) {
       const hg = ctx.createLinearGradient(cx - w, 0, cx + w, 0);
       hg.addColorStop(0, rgba(base, 0)); hg.addColorStop(0.3, rgba(base, 0.55 * env)); hg.addColorStop(0.5, rgba(WHITE, 0.95 * env));
       hg.addColorStop(0.7, rgba(base, 0.55 * env)); hg.addColorStop(1, rgba(base, 0));
@@ -186,8 +199,8 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
         glow(cx + (hash(k + 3) - 0.5) * w * 1.6, fy - q * Math.max(Sz * 4, Hh * 1.8), Sz * 0.05 * m, hi, Math.sin(Math.PI * q) * env);
       }
       glowEllipse(gx, fy, Sz * (1.1 + 0.9 * u) * m, Sz * 0.38 * m, hi, 0.8 * env);
-      ringEllipse(gx, fy, Sz * (0.6 + 2 * easeOut(u)) * m, WHITE, 0.8 * (1 - u), Sz * 0.05 * (1 - u) + 1);
-      void top;
+      }
+      ringEllipse(gx, fy, Sz * (0.6 + 2 * easeOut(u)) * m, WHITE, 0.8 * (1 - u), Sz * 0.05 * (1 - u) + 1, 0, undefined, 0, B ? "back" : "front");
       break;
     }
     case "magic": {
@@ -279,7 +292,7 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
     }
     case "heal": {
       const env = Math.sin(Math.PI * u);
-      glowEllipse(gx, fy, Sz * 1.2 * m, Sz * 0.4 * m, base, 0.4 * env);
+      if (B) { glowEllipse(gx, fy, Sz * 1.2 * m, Sz * 0.4 * m, base, 0.4 * env); break; }
       for (let k = 0; k < 22; k++) {
         const q = (u * 1.4 + hash(k) * 1.2) % 1;
         const x = gx + (hash(k + 30) - 0.5) * Sz * 1.3 * m + Math.sin(q * 6 + k) * Sz * 0.07;
@@ -318,7 +331,7 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
     }
     case "lightning": {
       const vis = u > 0.4 ? 0 : (u < 0.12 ? 1 : 0.55 + 0.45 * Math.sin(u * 110)) * (1 - clamp((u - 0.24) / 0.16));
-      if (vis > 0.01) {
+      if (F && vis > 0.01) {
         const sx = cx + (hash(e.seed) - 0.5) * Bd * 1.4;
         const ty = g.tall ? cy - Hh * 0.2 : cy;
         const pts: { x: number; y: number }[] = [{ x: sx, y: -20 }];
@@ -345,9 +358,11 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
       }
       if (u > 0.1) {
         const k = clamp((u - 0.1) / 0.6);
-        glow(cx, cy, Bd * (1.2 + 2.6 * k) * m, WHITE, 0.55 * Math.pow(1 - k, 2));
-        glow(cx, cy, Bd * (1.6 + 3.0 * k) * m, base, 0.5 * Math.pow(1 - k, 2));
-        ringEllipse(gx, fy, Bd * (0.4 + 2.2 * easeOut(k)) * m, hi, (1 - k) * 0.9, Bd * 0.08 * (1 - k) + 1);
+        if (F) {
+          glow(cx, cy, Bd * (1.2 + 2.6 * k) * m, WHITE, 0.55 * Math.pow(1 - k, 2));
+          glow(cx, cy, Bd * (1.6 + 3.0 * k) * m, base, 0.5 * Math.pow(1 - k, 2));
+        }
+        ringEllipse(gx, fy, Bd * (0.4 + 2.2 * easeOut(k)) * m, hi, (1 - k) * 0.9, Bd * 0.08 * (1 - k) + 1, 0, undefined, 0, B ? "back" : "front");
       }
       break;
     }
@@ -364,6 +379,30 @@ function drawEff(e: Eff, job: Job, u: number, layer: "back" | "front") {
         const r = Sz * (0.3 + 0.6 * u) * sc * m;
         glow(x, y, r, k % 3 ? [43, 36, 51] : [74, 63, 90], 0.55 * env);
       }
+      break;
+    }
+    case "marker": { // แสดงตำแหน่งที่ระบบใช้วางเอฟเฟกต์ เพื่อปรับให้ตรง
+      ctx.globalCompositeOperation = "source-over";
+      const w = S(g.w), h = S(g.h);
+      const al = Math.min(1, u * 8) * (1 - clamp((u - 0.85) / 0.15));
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = rgba(WHITE, 0.85 * al); ctx.lineWidth = 2;
+      ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
+      ctx.setLineDash([]);
+      // จุดกลางรูป (เหลือง) = ที่ที่ออร่า/แฟลช/ฟ้าผ่าตกลง
+      ctx.strokeStyle = rgba([255, 214, 74], al); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(cx - 16, cy); ctx.lineTo(cx + 16, cy); ctx.moveTo(cx, cy - 16); ctx.lineTo(cx, cy + 16); ctx.stroke();
+      // จุดพื้น/เท้า (ฟ้า) = ที่ที่วงกระแทก วงเวท รอยแตก ฝุ่น ตกลง
+      ctx.save(); ctx.translate(gx, fy); ctx.scale(1, 0.38);
+      ctx.strokeStyle = rgba([90, 220, 255], al); ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(0, 0, Sz * 0.5, 0, TAU); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = rgba([90, 220, 255], al); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(gx - 14, fy); ctx.lineTo(gx + 14, fy); ctx.moveTo(gx, fy - 14); ctx.lineTo(gx, fy + 14); ctx.stroke();
+      ctx.font = "bold 15px system-ui, sans-serif"; ctx.textAlign = "left";
+      ctx.lineWidth = 4; ctx.strokeStyle = `rgba(0,0,0,${0.8 * al})`;
+      ctx.strokeText("กลางตัว", cx + 20, cy - 6); ctx.fillStyle = rgba([255, 214, 74], al); ctx.fillText("กลางตัว", cx + 20, cy - 6);
+      ctx.strokeText(g.tall ? "พื้น/เท้า (เต็มตัว)" : "พื้น/เท้า", gx + 20, fy + 20); ctx.fillStyle = rgba([90, 220, 255], al); ctx.fillText(g.tall ? "พื้น/เท้า (เต็มตัว)" : "พื้น/เท้า", gx + 20, fy + 20);
       break;
     }
     case "crack": { // รอยแตกบนพื้นตอนกระแทก
@@ -583,6 +622,7 @@ function demoSnap(idx: number): TokenSnap {
 
 // token เต็มตัวสำหรับทดสอบ: ภาพสูง จุดยึดอยู่ที่เท้า (เหมือนที่ Owlbear ตั้งให้)
 function demoTall(idx: number): TokenSnap {
+  const center = new URLSearchParams(location.search).get("anchor") === "center"; // จุดยึดอยู่กลางรูป (เหมือน token ทั่วไป)
   const c = document.createElement("canvas");
   c.width = 300; c.height = 600;
   const g = c.getContext("2d")!;
@@ -593,8 +633,8 @@ function demoTall(idx: number): TokenSnap {
   g.fillStyle = "#1c2c55"; g.fillRect(95, 560, 45, 30); g.fillRect(165, 560, 45, 30);
   return {
     image: { width: 300, height: 600, mime: "image/png", url: c.toDataURL() },
-    grid: { dpi: 300, offset: { x: 150, y: 450 } },
-    position: { x: W / 2 + (idx - 1) * 300, y: H * 0.72 }, scale: { x: 1, y: 1 }, rotation: 0, layer: "CHARACTER",
+    grid: { dpi: 300, offset: center ? { x: 150, y: 300 } : { x: 150, y: 450 } },
+    position: { x: W / 2 + (idx - 1) * 300, y: center ? H * 0.5 : H * 0.72 }, scale: { x: 1, y: 1 }, rotation: 0, layer: "CHARACTER",
   };
 }
 
@@ -606,7 +646,8 @@ async function run() {
     // โหมดทดสอบ: /token-fx.html?entrance=drop&effect=magic
     for (let i = 0; i < 3; i++) {
       list.push({ tokenId: "demo" + i, effect: (q.get("effect") as any) || "shockwave", entrance: (q.get("entrance") as any) || "drop",
-        color: ["#8f7bff", "#ff5d8f", "#ffd24a"][i], duration: 1.4, delay: i * 0.25, size: 1, snap: demoSnap(i) });
+        color: ["#8f7bff", "#ff5d8f", "#ffd24a"][i], duration: 1.4, delay: i * 0.25, size: 1, snap: demoSnap(i),
+        kind: (q.get("kind") as any) || undefined, groundY: q.get("groundy") ? Number(q.get("groundy")) : undefined });
     }
   } else {
     try { list = JSON.parse(localStorage.getItem(FX_JOB_KEY) || "[]"); } catch {}
@@ -623,7 +664,7 @@ async function run() {
   const loaded = await Promise.all(list.map(async (fx, idx) => {
     const snap = fx.snap!;
     const img = await loadImage(snap.image.url);
-    const g = geomOf(snap, dpi);
+    const g = geomOf(snap, dpi, { kind: fx.kind, groundY: fx.groundY });
     const delay = Math.max(0, fx.delay || 0) * 1000;
     const entDur = (fx.entrance && fx.entrance !== "none" ? (ENT_DUR[fx.entrance] || 0.8) : 0) * 1000;
     const start = 0 + delay;

@@ -19,17 +19,19 @@ export const hash = (n: number) => {
 // ---------------------------------------------------------------
 export interface Geom { anchor: { x: number; y: number }; tall: boolean; ground: { x: number; y: number }; body: number; c: { x: number; y: number }; size: number; w: number; h: number; kx: number; off: { x: number; y: number }; img: TokenSnap["image"]; dpi: number; gridDpi: number; scale: number; }
 
-export function geomOf(snap: TokenSnap, dpi: number): Geom {
+export function geomOf(snap: TokenSnap, dpi: number, opt?: { kind?: string; groundY?: number }): Geom {
   const img = snap.image;
   const gridDpi = snap.grid?.dpi || img.width;
   const kx = (dpi / gridDpi) * snap.scale.x;
   const off = snap.grid?.offset ?? { x: img.width / 2, y: img.height / 2 };
   const w = img.width * kx, h = img.height * (dpi / gridDpi) * snap.scale.y;
-  const tall = h > w * 1.3; // token เต็มตัว (ภาพสูงกว่ากว้างมาก) จุดยึดของ Owlbear จะอยู่ที่เท้า
+  // ชนิดรูป: auto = ดูจากสัดส่วน, full = เต็มตัว (ยืนบนพื้น), normal = token ทั่วไป
+  const tall = opt?.kind === "full" ? true : opt?.kind === "normal" ? false : h > w * 1.3;
   const cc = { x: snap.position.x + (img.width / 2 - off.x) * kx, y: snap.position.y + (img.height / 2 - off.y) * (dpi / gridDpi) * snap.scale.y };
   return {
     anchor: { ...snap.position }, tall, body: tall ? Math.max(w, h * 0.5) : w,
-    ground: tall ? { x: snap.position.x, y: snap.position.y } : { x: cc.x, y: cc.y + h * 0.42 },
+    // จุดวางเท้า: ใกล้ขอบล่างของรูปเสมอ (ไม่ผูกกับจุดยึดที่ผู้ใช้ตั้งไว้ เพราะบางคนตั้งไว้กลางรูป)
+    ground: { x: cc.x, y: cc.y + h * (opt?.groundY ?? (tall ? 0.46 : 0.42)) },
     c: { x: snap.position.x + (img.width / 2 - off.x) * kx, y: snap.position.y + (img.height / 2 - off.y) * (dpi / gridDpi) * snap.scale.y },
     size: img.width * kx, w: img.width * kx, h: img.height * (dpi / gridDpi) * snap.scale.y,
     kx, off, img, dpi, gridDpi, scale: snap.scale.x,
