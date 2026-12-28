@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { FX_JOB_KEY, FX_MODAL_ID, MODAL_ID, TokenFx, TokenSnap } from "./shared";
+import { FX_JOB_KEY, FX_MODAL_ID, MODAL_ID, ORIG_KEY, TokenFx, TokenSnap } from "./shared";
 
 // ถ่ายข้อมูล token ไว้ใช้วาดเอฟเฟกต์ (GM อ่านได้แม้ token ถูกย่อ)
 export async function snapshotTokens(ids: string[]): Promise<Map<string, TokenSnap>> {
@@ -11,7 +11,8 @@ export async function snapshotTokens(ids: string[]): Promise<Map<string, TokenSn
       out.set(it.id, {
         image: { width: it.image.width, height: it.image.height, mime: it.image.mime, url: it.image.url },
         grid: { dpi: it.grid?.dpi || it.image.width, offset: { ...(it.grid?.offset ?? { x: it.image.width / 2, y: it.image.height / 2 }) } },
-        position: { ...it.position }, scale: { ...it.scale }, rotation: it.rotation || 0, layer: it.layer || "CHARACTER",
+        // ถ้า token ถูกย่อซ่อนอยู่ ใช้ขนาดเดิมที่เก็บไว้ในตัว token
+        position: { ...it.position }, scale: { ...(it.metadata?.[ORIG_KEY] ?? it.scale) }, rotation: it.rotation || 0, layer: it.layer || "CHARACTER",
       });
     }
   } catch {}
@@ -22,23 +23,42 @@ async function isGM() {
   try { return (await OBR.player.getRole()) === "GM"; } catch { return false; }
 }
 
-// ซ่อน token ด้วยการย่อให้เล็กจนมองไม่เห็น (ใช้ visible=false แล้ว GM จะเห็นเป็นเงาจางๆ ซ้อนกับเอฟเฟกต์)
+// ซ่อน token ด้วยการย่อให้เล็กจนมองไม่เห็น และจดขนาดเดิมไว้ในตัว token เอง (กันขนาดหายถ้าสั่งซ้ำ/ค้าง)
 export async function hideTokens(ids: string[]) {
   try {
     if (ids.length === 0 || !(await OBR.scene.isReady())) return;
-    await OBR.scene.items.updateItems(ids, (its: any[]) => { for (const it of its) it.scale = { x: 0.001, y: 0.001 }; });
+    await OBR.scene.items.updateItems(ids, (its: any[]) => {
+      for (const it of its) {
+        if (it.metadata[ORIG_KEY] === undefined && it.scale.x >= 0.01) it.metadata[ORIG_KEY] = { x: it.scale.x, y: it.scale.y };
+        it.scale = { x: 0.001, y: 0.001 };
+      }
+    });
   } catch {}
 }
 
-// คืนขนาดเดิมให้ token (ทำให้กลับมาปรากฏ)
+// คืนขนาดเดิมให้ token (ทำให้กลับมาปรากฏ) ใช้ขนาดที่จดไว้ในตัว token ก่อน
 export async function showTokens(list: { id: string; scale: { x: number; y: number } }[]) {
   try {
     if (list.length === 0 || !(await OBR.scene.isReady())) return;
     const map = new Map(list.map((l) => [l.id, l.scale]));
     await OBR.scene.items.updateItems([...map.keys()], (its: any[]) => {
-      for (const it of its) { const sc = map.get(it.id); if (sc) it.scale = { ...sc }; }
+      for (const it of its) {
+        const o = it.metadata[ORIG_KEY] ?? map.get(it.id);
+        if (o && o.x >= 0.01) it.scale = { x: o.x, y: o.y };
+        delete it.metadata[ORIG_KEY];
+      }
     });
   } catch {}
+}
+
+// กู้คืน token ทุกตัวที่ยังถูกย่อซ่อนค้างอยู่ (ปุ่ม "หยุด/กู้คืน")
+export async function restoreAllHidden() {
+  try {
+    if (!(await OBR.scene.isReady())) return 0;
+    const hidden: any[] = await OBR.scene.items.getItems((it: any) => it.metadata && it.metadata[ORIG_KEY] !== undefined);
+    await showTokens(hidden.map((h) => ({ id: h.id, scale: h.metadata[ORIG_KEY] })));
+    return hidden.length;
+  } catch { return 0; }
 }
 
 const pendingShow = new Map<string, { x: number; y: number }>();

@@ -8,6 +8,11 @@ export const AUDIO_FLAG = `${NS}/audio-host-alive`;
 export const CH_FX = `${NS}/token-fx`;
 export const FX_MODAL_ID = `${NS}/fx-overlay`;
 export const FX_JOB_KEY = `${NS}/fx-job`;
+export const CH_FXC = `${NS}/token-fx-chained`; // ส่งต่อจากทรานซิชัน (ไม่ติดล็อกว่ากำลังเล่น)
+export const CH_STOP = `${NS}/stop`;
+export const BUSY_KEY = `${NS}/busy-until`;
+export const ORIG_KEY = `${NS}/orig-scale`; // เก็บขนาดเดิมไว้ในตัว token เอง กันขนาดหาย
+export const STYLE_END: Record<string, number> = { crack: 5.6, reveal: 5.5, slash: 5.0, radiant: 5.5, banner: 3.4 };
 export const MODAL_ID = `${NS}/overlay`;
 
 export type FxType = "none" | "shockwave" | "flash" | "aura" | "burst" | "beam" | "magic" | "slash" | "rays" | "heal";

@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { AUDIO_ID, BattleStyle, CH_FX, CH_PLAY, META_PLAYER, META_STATE, Fighter, EntranceType, FxSettings, FxType, PlayPayload, PlayerProfile, TokenEntry, TokenFx } from "./shared";
+import { AUDIO_ID, BUSY_KEY, BattleStyle, CH_FX, CH_PLAY, CH_STOP, META_PLAYER, META_STATE, Fighter, EntranceType, FxSettings, FxType, PlayPayload, PlayerProfile, TokenEntry, TokenFx } from "./shared";
 import { BattleAudio } from "./audio";
 import { hideTokens, snapshotTokens } from "./tokenFx";
 import { loadProfile, publishProfile, saveProfile } from "./playerProfile";
@@ -39,6 +39,14 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 function toast(msg: string, id = "toast") {
   $(id).textContent = msg;
   window.setTimeout(() => ($(id).textContent = ""), 4500);
+}
+
+// กำลังเล่นอนิเมชันอยู่ไหม (ตัวรับในเครื่องนี้ตั้งล็อกไว้) กันกดซ้ำซ้อนจนค้าง
+function guardBusy(): boolean {
+  let busy = false;
+  try { busy = Date.now() < Number(localStorage.getItem(BUSY_KEY) || 0); } catch {}
+  if (busy) toast("กำลังเล่นอนิเมชันอยู่ รอให้จบก่อน หรือกด “หยุดอนิเมชันที่ค้าง”");
+  return !busy;
 }
 
 // เปิดหน้าเล็กๆ มุมซ้ายล่างค้างไว้ ให้กดครั้งเดียวเพื่อปลดล็อกเสียง
@@ -220,6 +228,7 @@ async function hideEntry(t: TokenEntry) {
 }
 
 async function testFx(dest: "ALL" | "LOCAL", trigger: "transition" | "manual" | "all", only?: string[]) {
+  if (!guardBusy()) return;
   const list = await makeTokenFx(trigger, only);
   if (list.length === 0) return toast("ไม่พบ token ที่จะเล่น (ลบออกจากแมพหรือยังไม่ได้ตั้งเอฟเฟกต์)");
   clearHidden(list.map((f) => f.tokenId));
@@ -228,6 +237,7 @@ async function testFx(dest: "ALL" | "LOCAL", trigger: "transition" | "manual" | 
 
 // เล่นเอฟเฟกต์ token ให้ทุกคน ถ้าตัวไหนเปิดแบนเนอร์ไว้ จะโชว์แบนเนอร์ชื่อก่อน แล้วค่อยปรากฏตัว
 async function playTokens(trigger: "transition" | "manual" | "all", only?: string[]) {
+  if (!guardBusy()) return;
   const list = await makeTokenFx(trigger, only);
   if (list.length === 0) return toast("ไม่พบ token ที่จะเล่น (ลบออกจากแมพหรือยังไม่ได้ตั้งเอฟเฟกต์)");
   clearHidden(list.map((f) => f.tokenId));
@@ -253,6 +263,7 @@ async function playTokens(trigger: "transition" | "manual" | "all", only?: strin
 
 // แสดงเครื่องหมายตำแหน่งที่ระบบใช้วางเอฟเฟกต์ (เห็นเฉพาะ GM) ไว้ปรับให้ตรงกับ token
 async function showMarker(t: TokenEntry) {
+  if (!guardBusy()) return;
   const snap = (await snapshotTokens([t.tokenId])).get(t.tokenId);
   if (!snap) return toast("หา token ไม่เจอบนแมพ");
   if (t.hiddenScale) snap.scale = { ...t.hiddenScale };
@@ -516,6 +527,7 @@ async function startGM() {
   if (saved) state = { ...state, ...saved };
   render();
 
+  $("stopAll").onclick = () => { OBR.broadcast.sendMessage(CH_STOP, {}, { destination: "ALL" }); toast("ส่งคำสั่งหยุดแล้ว ปิดหน้าที่ค้างและคืน token ที่ซ่อนอยู่"); };
   $("tabBtnMain").onclick = () => showTab("main");
   $("tabBtnFx").onclick = () => showTab("fx");
   $("fxEnabled").onchange = (e) => { state.fxEnabled = (e.target as HTMLInputElement).checked; save(); };
@@ -560,11 +572,11 @@ async function startGM() {
   $("sound").onchange = (e) => { state.sound = (e.target as HTMLInputElement).checked; save(); };
 
   $("playAll").onclick = async () => {
-    if (!validate()) return;
+    if (!validate() || !guardBusy()) return;
     OBR.broadcast.sendMessage(CH_PLAY, await buildPayload(), { destination: "ALL" });
   };
   $("preview").onclick = async () => {
-    if (!validate()) return;
+    if (!validate() || !guardBusy()) return;
     OBR.broadcast.sendMessage(CH_PLAY, await buildPayload(), { destination: "LOCAL" });
   };
 }

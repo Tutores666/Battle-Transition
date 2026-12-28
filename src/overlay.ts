@@ -1,5 +1,5 @@
 import OBR from "@owlbear-rodeo/sdk";
-import { AUDIO_FLAG, CH_FX, CH_START, MODAL_ID, PlayPayload, T } from "./shared";
+import { AUDIO_FLAG, CH_FXC, CH_START, MODAL_ID, PlayPayload, T } from "./shared";
 
 type Timeline = { fly?: number; slam: number; panels: number; title: number; exit: number; end: number; hits?: number[] };
 // แบบที่ 2: โชว์ตัวละครให้ครบก่อน แล้วกระแทกสามครั้ง รอยร้าวค่อยๆ ลามจนแตก
@@ -1481,7 +1481,7 @@ function finish(audio: BattleAudio | null) {
   audio?.close();
   if (OBR.isAvailable) {
     if (currentPayload?.tokenFx && currentPayload.tokenFx.length > 0) {
-      OBR.broadcast.sendMessage(CH_FX, currentPayload.tokenFx, { destination: "LOCAL" });
+      OBR.broadcast.sendMessage(CH_FXC, currentPayload.tokenFx, { destination: "LOCAL" });
     }
     OBR.modal.close(MODAL_ID);
   } else {
